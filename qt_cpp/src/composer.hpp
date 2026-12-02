@@ -3,7 +3,10 @@
 #include "models.hpp"
 #include "motion.hpp"
 #include <QFrame>
+#include <QHBoxLayout>
+#include <QMimeData>
 #include <QProcess>
+#include <QStringList>
 #include <QTextEdit>
 
 class ComposerTextEdit : public QTextEdit {
@@ -15,9 +18,12 @@ public:
 signals:
     void submitRequested();
     void cycleModeRequested();
+    void imagePasted(const QString &filePath);
 
 protected:
     void keyPressEvent(QKeyEvent *e) override;
+    bool canInsertFromMimeData(const QMimeData *source) const override;
+    void insertFromMimeData(const QMimeData *source) override;
 
 private:
     void adjustHeight();
@@ -63,6 +69,8 @@ private:
     void showPlusMenu();
     void showSlashMenu();
     void toggleMic();
+    void addAttachedImage(const QString &filePath);
+    void rebuildAttachments();
 
     bool m_running = false;
     bool m_recording = false;
@@ -74,7 +82,10 @@ private:
     QString m_modelId = "gemini-4-hydrogen-medium";
     QString m_effort = "medium";
     QString m_mode = "accept-edits";
+    QStringList m_attachedImages;
 
+    QWidget *m_attachStrip = nullptr;
+    QHBoxLayout *m_attachLayout = nullptr;
     ComposerTextEdit *m_editor;
     GlassButton *m_accountBtn;
     GlassButton *m_cwdBtn;

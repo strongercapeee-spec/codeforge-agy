@@ -1,12 +1,20 @@
 #include "composer.hpp"
 
+#include <QApplication>
+#include <QClipboard>
+#include <QDateTime>
+#include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
+#include <QImage>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QPixmap>
 #include <QStandardPaths>
+#include <QUrl>
+#include <QUuid>
 #include <QVBoxLayout>
 
 ComposerTextEdit::ComposerTextEdit(QWidget *parent) : QTextEdit(parent) {
@@ -26,6 +34,14 @@ void ComposerTextEdit::adjustHeight() {
 }
 
 void ComposerTextEdit::keyPressEvent(QKeyEvent *e) {
+    if (e->matches(QKeySequence::Paste)) {
+        if (const QMimeData *mime = QApplication::clipboard()->mimeData()) {
+            if (mime->hasImage() || mime->hasUrls()) {
+                insertFromMimeData(mime);
+                return;
+            }
+        }
+    }
     if (e->key() == Qt::Key_Tab && (e->modifiers() & Qt::ShiftModifier)) {
         emit cycleModeRequested();
         return;
@@ -39,6 +55,45 @@ void ComposerTextEdit::keyPressEvent(QKeyEvent *e) {
         }
     }
     QTextEdit::keyPressEvent(e);
+}
+
+bool ComposerTextEdit::canInsertFromMimeData(const QMimeData *source) const {
+    if (source && (source->hasImage() || source->hasUrls())) return true;
+    return QTextEdit::canInsertFromMimeData(source);
+}
+
+void ComposerTextEdit::insertFromMimeData(const QMimeData *source) {
+    if (!source) return;
+    if (source->hasImage()) {
+        const QImage img = qvariant_cast<QImage>(source->imageData());
+        if (!img.isNull()) {
+            const QString dirPath = QDir::homePath() + "/.codeforge/pasted_images";
+            QDir().mkpath(dirPath);
+            const QString fname = QString("paste_%1_%2.png")
+                .arg(QDateTime::currentMSecsSinceEpoch())
+                .arg(QUuid::createUuid().toString(QUuid::WithoutBraces).left(6));
+            const QString outPath = dirPath + "/" + fname;
+            if (img.save(outPath, "PNG")) {
+                emit imagePasted(outPath);
+                return;
+            }
+        }
+    }
+    if (source->hasUrls()) {
+        bool handledImg = false;
+        static const QStringList imgExts = {"png", "jpg", "jpeg", "webp", "gif", "bmp"};
+        for (const QUrl &u : source->urls()) {
+            if (u.isLocalFile()) {
+                const QString lp = u.toLocalFile();
+                if (imgExts.contains(QFileInfo(lp).suffix().toLower())) {
+                    emit imagePasted(lp);
+                    handledImg = true;
+                }
+            }
+        }
+        if (handledImg) return;
+    }
+    QTextEdit::insertFromMimeData(source);
 }
 
 static void setPillText(GlassButton *b, const QString &text, const QString &leftIcon = {}, const QString &color = "#a1a1aa") {
@@ -133,9 +188,18 @@ ComposerCard::ComposerCard(QWidget *parent) : QFrame(parent) {
     inner->setContentsMargins(14, 9, 10, 9);
     inner->setSpacing(6);
 
+    m_attachStrip = new QWidget;
+    m_attachStrip->setStyleSheet("background: transparent; border: none;");
+    m_attachLayout = new QHBoxLayout(m_attachStrip);
+    m_attachLayout->setContentsMargins(0, 0, 0, 2);
+    m_attachLayout->setSpacing(6);
+    m_attachStrip->setVisible(false);
+    inner->addWidget(m_attachStrip);
+
     m_editor = new ComposerTextEdit;
     connect(m_editor, &ComposerTextEdit::submitRequested, this, &ComposerCard::onSubmit);
     connect(m_editor, &ComposerTextEdit::cycleModeRequested, this, &ComposerCard::cycleMode);
+    connect(m_editor, &ComposerTextEdit::imagePasted, this, &ComposerCard::addAttachedImage);
     connect(m_editor, &QTextEdit::textChanged, this, &ComposerCard::updateSendState);
     inner->addWidget(m_editor);
 
@@ -251,7 +315,7 @@ void ComposerCard::updateSendState() {
         );
         return;
     }
-    const bool hasText = !m_editor->toPlainText().trimmed().isEmpty();
+    const bool hasText = !m_editor->toPlainText().trimmed().isEmpty() || !m_attachedImages.isEmpty();
     m_sendBtn->setEnabled(hasText);
     m_sendBtn->setIcon(svgIcon("arrow-right", hasText ? "#ffffff" : "#71717a", 14));
     m_sendBtn->setIconSize(QSize(14, 14));
@@ -260,11 +324,66 @@ void ComposerCard::updateSendState() {
         : "QPushButton { background-color: rgba(255,255,255,0.08); border: none; border-radius: 14px; }");
 }
 
+void ComposerCard::addAttachedImage(const QString &filePath) {
+    if (filePath.isEmpty() || m_attachedImages.contains(filePath)) return;
+    m_attachedImages.append(filePath);
+    rebuildAttachments();
+    updateSendState();
+}
+
+void ComposerCard::rebuildAttachments() {
+    while (QLayoutItem *it = m_attachLayout->takeAt(0)) {
+        if (it->widget()) it->widget()->deleteLater();
+        delete it;
+    }
+    m_attachStrip->setVisible(!m_attachedImages.isEmpty());
+    if (m_attachedImages.isEmpty()) return;
+
+    for (const QString &path : m_attachedImages) {
+        auto *chip = new QFrame;
+        chip->setStyleSheet(
+            "QFrame { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); border-radius: 10px; }"
+        );
+        auto *cl = new QHBoxLayout(chip);
+        cl->setContentsMargins(5, 4, 6, 4);
+        cl->setSpacing(6);
+
+        auto *thumb = new QLabel;
+        thumb->setFixedSize(28, 28);
+        thumb->setStyleSheet("border: none; border-radius: 6px; background: rgba(0,0,0,0.3);");
+        QPixmap pm(path);
+        if (!pm.isNull()) {
+            thumb->setPixmap(pm.scaled(28, 28, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
+        }
+        cl->addWidget(thumb);
+
+        auto *lbl = new QLabel(QFileInfo(path).fileName());
+        lbl->setStyleSheet("color: #e4e4e7; font-size: 11.5px; border: none; background: transparent;");
+        cl->addWidget(lbl);
+
+        auto *rm = new QPushButton("×");
+        rm->setCursor(Qt::PointingHandCursor);
+        rm->setFixedSize(18, 18);
+        rm->setStyleSheet(
+            "QPushButton { background: rgba(255,255,255,0.08); color: #a1a1aa; border: none; border-radius: 9px; font-size: 12px; }"
+            "QPushButton:hover { background: rgba(239,68,68,0.35); color: #ffffff; }"
+        );
+        connect(rm, &QPushButton::clicked, this, [this, path]() {
+            m_attachedImages.removeAll(path);
+            rebuildAttachments();
+            updateSendState();
+        });
+        cl->addWidget(rm);
+        m_attachLayout->addWidget(chip);
+    }
+    m_attachLayout->addStretch();
+}
+
 void ComposerCard::onSubmit() {
     if (m_running) return;
-    const QString txt = m_editor->toPlainText().trimmed();
-    if (txt.isEmpty()) return;
-    if (txt.startsWith('/')) {
+    QString txt = m_editor->toPlainText().trimmed();
+    if (txt.isEmpty() && m_attachedImages.isEmpty()) return;
+    if (m_attachedImages.isEmpty() && txt.startsWith('/')) {
         const QString cmd = txt.split(' ').first().toLower();
         if (cmd == "/plan") { m_editor->clear(); setMode("plan"); emit modeChanged("plan"); return; }
         if (cmd == "/auto") { m_editor->clear(); setMode("auto"); emit modeChanged("auto"); return; }
@@ -284,7 +403,17 @@ void ComposerCard::onSubmit() {
             return;
         }
     }
+    if (!m_attachedImages.isEmpty()) {
+        QStringList refs;
+        for (const QString &p : m_attachedImages) {
+            refs << ("@" + p);
+        }
+        txt = txt.isEmpty() ? refs.join(" ") : (refs.join(" ") + "\n" + txt);
+        m_attachedImages.clear();
+        rebuildAttachments();
+    }
     m_editor->clear();
+    updateSendState();
     emit sendRequested(txt);
 }
 
