@@ -1,0 +1,495 @@
+#include "settings_dialog.hpp"
+
+#include "icons.hpp"
+#include <QComboBox>
+#include <QFileDialog>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QScrollArea>
+#include <QTimer>
+
+static QScrollArea *wrapScroll(QWidget *inner) {
+    auto *sa = new QScrollArea;
+    sa->setWidgetResizable(true);
+    sa->setFrameShape(QFrame::NoFrame);
+    sa->setStyleSheet("background: #101014; border: none;");
+    sa->setWidget(inner);
+    return sa;
+}
+
+static QPair<QFrame *, QVBoxLayout *> makeCardGroup() {
+    auto *card = new QFrame;
+    card->setStyleSheet(
+        "QFrame { background-color: rgba(255, 255, 255, 0.032); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 16px; }"
+    );
+    auto *vl = new QVBoxLayout(card);
+    vl->setContentsMargins(0, 0, 0, 0);
+    vl->setSpacing(0);
+    return {card, vl};
+}
+
+static QFrame *makeRow(const QString &title, const QString &desc, QWidget *right, bool divider = true) {
+    auto *row = new QFrame;
+    row->setStyleSheet(QString("QFrame { background: transparent; border: none; %1 }")
+                           .arg(divider ? "border-bottom: 1px solid rgba(255,255,255,0.06);" : ""));
+    auto *hl = new QHBoxLayout(row);
+    hl->setContentsMargins(18, 14, 18, 14);
+    hl->setSpacing(18);
+
+    auto *left = new QVBoxLayout;
+    left->setSpacing(3);
+    auto *tl = new QLabel(title);
+    tl->setStyleSheet("color: #f4f4f5; font-size: 13px; font-weight: 500; border: none; background: transparent;");
+    left->addWidget(tl);
+    if (!desc.isEmpty()) {
+        auto *dl = new QLabel(desc);
+        dl->setWordWrap(true);
+        dl->setStyleSheet("color: #71717a; font-size: 11.5px; border: none; background: transparent;");
+        left->addWidget(dl);
+    }
+    hl->addLayout(left, 1);
+    if (right) hl->addWidget(right);
+    return row;
+}
+
+static GlassButton *makeGlassPill(const QString &txt, bool primary = false) {
+    GlassButton::Style st;
+    st.idleAlpha = primary ? 0.16 : 0.055;
+    st.hoverAlpha = primary ? 0.24 : 0.11;
+    st.borderAlpha = primary ? 0.22 : 0.09;
+    st.radius = 12;
+    st.padding = "6px 14px";
+    st.textColor = primary ? "#ffffff" : "#e4e4e7";
+    st.hoverTextColor = "#ffffff";
+    st.fontSize = 12;
+    st.fontWeight = 500;
+    return new GlassButton(txt, st);
+}
+
+AntigravitySettingsDialog::AntigravitySettingsDialog(const AppSettings &settings,
+                                                     const AgyDiscovery &agy,
+                                                     const QVector<AccountInfo> &accounts,
+                                                     const QVector<AgyModelInfo> &models,
+                                                     CodeForgeBackend *backend,
+                                                     QWidget *parent)
+    : QDialog(parent),
+      m_form(settings),
+      m_agy(agy),
+      m_accounts(accounts),
+      m_models(models),
+      m_backend(backend) {
+    setWindowTitle("Settings");
+    resize(940, 700);
+    setMinimumSize(800, 580);
+    setStyleSheet("QDialog { background-color: #101014; }");
+
+    auto *root = new QHBoxLayout(this);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
+
+    // Left glass sidebar
+    auto *sidebar = new QFrame;
+    sidebar->setFixedWidth(226);
+    sidebar->setStyleSheet("QFrame { background-color: #141418; border-right: 1px solid rgba(255,255,255,0.06); }");
+    auto *sl = new QVBoxLayout(sidebar);
+    sl->setContentsMargins(12, 18, 12, 14);
+    sl->setSpacing(3);
+
+    auto *hdr = new QLabel("Settings");
+    hdr->setStyleSheet("color: #71717a; font-size: 11px; font-weight: 600; letter-spacing: 0.4px; padding: 2px 10px 8px 10px; border: none;");
+    sl->addWidget(hdr);
+
+    const QVector<QPair<QString, QString>> navs = {
+        {"general", "General"},
+        {"models", "Models & Usage"},
+        {"accounts", "Accounts"},
+        {"shortcuts", "Shortcuts"},
+        {"application", "Application"},
+    };
+    for (const auto &n : navs) {
+        auto *b = new QPushButton(n.second);
+        b->setCursor(Qt::PointingHandCursor);
+        connect(b, &QPushButton::clicked, this, [this, k = n.first]() { selectSection(k); });
+        m_navBtns[n.first] = b;
+        sl->addWidget(b);
+    }
+
+    sl->addStretch();
+
+    auto *prof = new QFrame;
+    prof->setStyleSheet("QFrame { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; }");
+    auto *pl = new QHBoxLayout(prof);
+    pl->setContentsMargins(10, 8, 10, 8);
+    pl->setSpacing(10);
+    const QString disp = m_form.username.trimmed().isEmpty() ? "User" : m_form.username.trimmed();
+    QString email = QString("%1 account(s)").arg(m_accounts.size());
+    for (const auto &a : m_accounts) { if (!a.email.isEmpty()) { email = a.email; break; } }
+
+    auto *av = new QLabel(disp.left(1).toUpper());
+    av->setFixedSize(28, 28);
+    av->setAlignment(Qt::AlignCenter);
+    av->setStyleSheet("background-color: #d9481f; color: #ffffff; border-radius: 14px; font-size: 12px; font-weight: 600; border: none;");
+    pl->addWidget(av);
+    auto *mvl = new QVBoxLayout;
+    mvl->setSpacing(1);
+    auto *nl = new QLabel(disp);
+    nl->setStyleSheet("color: #f4f4f5; font-size: 12.5px; font-weight: 500; border: none; background: transparent;");
+    auto *el = new QLabel(email);
+    el->setStyleSheet("color: #71717a; font-size: 11px; border: none; background: transparent;");
+    mvl->addWidget(nl);
+    mvl->addWidget(el);
+    pl->addLayout(mvl, 1);
+    sl->addWidget(prof);
+    root->addWidget(sidebar);
+
+    auto *right = new QWidget;
+    right->setStyleSheet("background-color: #101014;");
+    auto *rl = new QVBoxLayout(right);
+    rl->setContentsMargins(0, 0, 0, 0);
+    rl->setSpacing(0);
+
+    m_stack = new QStackedWidget;
+    m_stack->addWidget(buildGeneralPage());
+    m_stack->addWidget(buildModelsPage());
+    m_stack->addWidget(buildAccountsPage());
+    m_stack->addWidget(buildShortcutsPage());
+    m_stack->addWidget(buildApplicationPage());
+    rl->addWidget(m_stack, 1);
+
+    auto *footer = new QFrame;
+    footer->setStyleSheet("QFrame { background: rgba(20,20,24,0.85); border-top: 1px solid rgba(255,255,255,0.06); }");
+    auto *fl = new QHBoxLayout(footer);
+    fl->setContentsMargins(36, 12, 36, 12);
+    fl->setSpacing(10);
+    fl->addStretch();
+    auto *cancelBtn = makeGlassPill("Close");
+    connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
+    fl->addWidget(cancelBtn);
+
+    auto *saveBtn = new QPushButton("Save Changes");
+    saveBtn->setCursor(Qt::PointingHandCursor);
+    saveBtn->setStyleSheet(
+        "QPushButton { background: #3b82f6; color: #ffffff; border: none; border-radius: 12px; padding: 7px 20px; font-size: 12px; font-weight: 600; }"
+        "QPushButton:hover { background: #2563eb; }"
+    );
+    connect(saveBtn, &QPushButton::clicked, this, [this]() {
+        emit settingsSaved(m_form);
+        accept();
+    });
+    fl->addWidget(saveBtn);
+    rl->addWidget(footer);
+
+    root->addWidget(right, 1);
+    m_toast = new GlassToast(this);
+    selectSection("general");
+}
+
+void AntigravitySettingsDialog::showEvent(QShowEvent *e) {
+    QDialog::showEvent(e);
+    setWindowOpacity(0.0);
+    auto *anim = new QPropertyAnimation(this, "windowOpacity", this);
+    anim->setDuration(150);
+    anim->setStartValue(0.0);
+    anim->setEndValue(1.0);
+    anim->setEasingCurve(QEasingCurve::OutCubic);
+    anim->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
+void AntigravitySettingsDialog::setAccounts(const QVector<AccountInfo> &accounts) {
+    m_accounts = accounts;
+    rebuildAccountsList();
+}
+
+void AntigravitySettingsDialog::selectSection(const QString &key) {
+    const QHash<QString, int> idxMap{{"general", 0}, {"models", 1}, {"accounts", 2}, {"shortcuts", 3}, {"application", 4}};
+    m_stack->setCurrentIndex(idxMap.value(key, 0));
+    for (auto it = m_navBtns.begin(); it != m_navBtns.end(); ++it) {
+        const bool active = (it.key() == key);
+        it.value()->setStyleSheet(QString(
+            "QPushButton { background: %1; color: %2; border: 1px solid %3; border-radius: 10px; padding: 7px 12px; text-align: left; font-size: 13px; font-weight: %4; }"
+            "QPushButton:hover { background: rgba(255,255,255,0.06); color: #ffffff; }"
+        ).arg(active ? "rgba(255,255,255,0.09)" : "transparent",
+              active ? "#ffffff" : "#a1a1aa",
+              active ? "rgba(255,255,255,0.09)" : "transparent")
+             .arg(active ? 500 : 400));
+    }
+}
+
+QWidget *AntigravitySettingsDialog::buildGeneralPage() {
+    auto *page = new QWidget;
+    auto *vl = new QVBoxLayout(page);
+    vl->setContentsMargins(40, 32, 40, 32);
+    vl->setSpacing(20);
+
+    auto *t = new QLabel("General");
+    t->setStyleSheet("color: #ffffff; font-size: 20px; font-weight: 600;");
+    auto *sub = new QLabel("Configure agent execution, working directories, and permissions.");
+    sub->setStyleSheet("color: #71717a; font-size: 12.5px;");
+    vl->addWidget(t);
+    vl->addWidget(sub);
+
+    auto *ilLbl = new QLabel("Interface Layout");
+    ilLbl->setStyleSheet("color: #e4e4e7; font-size: 12.5px; font-weight: 600;");
+    vl->addWidget(ilLbl);
+
+    auto *cardsRow = new QHBoxLayout;
+    cardsRow->setSpacing(14);
+    auto updateCards = [this](const QString &sel) {
+        m_form.interfaceLayout = sel;
+        for (auto it = m_layoutCards.begin(); it != m_layoutCards.end(); ++it) {
+            const bool active = (it.key() == sel);
+            it.value()->setStyleSheet(QString(
+                "QPushButton { background: %1; color: #e4e4e7; border: 1px solid %2; border-radius: 16px; padding: 16px; text-align: left; font-size: 12.5px; }"
+            ).arg(active ? "rgba(59,130,246,0.14)" : "rgba(255,255,255,0.032)",
+                  active ? "rgba(59,130,246,0.55)" : "rgba(255,255,255,0.08)"));
+        }
+    };
+    for (const auto &p : QVector<QPair<QString, QString>>{
+             {"knowledge", "Knowledge Work\n\nSimplified interface for research, writing, and everyday tasks."},
+             {"engineering", "Software Engineering\n\nFull interface for coding, developer tools, and managing agents."},
+         }) {
+        auto *c = new QPushButton(p.second);
+        c->setCursor(Qt::PointingHandCursor);
+        connect(c, &QPushButton::clicked, this, [updateCards, k = p.first]() { updateCards(k); });
+        m_layoutCards[p.first] = c;
+        cardsRow->addWidget(c, 1);
+    }
+    updateCards(m_form.interfaceLayout);
+    vl->addLayout(cardsRow);
+
+    auto [gpCard, gpVl] = makeCardGroup();
+    auto *permCombo = new QComboBox;
+    permCombo->setStyleSheet("QComboBox { background: rgba(255,255,255,0.06); color: #e4e4e7; border: 1px solid rgba(255,255,255,0.09); border-radius: 12px; padding: 6px 14px; font-size: 12px; }");
+    for (const auto &m : QVector<QPair<QString, QString>>{{"accept-edits", "Default"}, {"auto", "Turbo"}, {"plan", "Plan"}, {"bypass", "Bypass"}}) {
+        permCombo->addItem(m.second, m.first);
+    }
+    permCombo->setCurrentIndex(qMax(0, permCombo->findData(m_form.defaultMode)));
+    connect(permCombo, &QComboBox::currentIndexChanged, this, [this, permCombo]() { m_form.defaultMode = permCombo->currentData().toString(); });
+    gpVl->addWidget(makeRow("Permission preset", "Controls the actions the agent can take.", permCombo));
+
+    auto *bypassSw = new ToggleSwitch(m_form.dangerousSkipPermissions);
+    connect(bypassSw, &QAbstractButton::toggled, this, [this](bool on) { m_form.dangerousSkipPermissions = on; });
+    gpVl->addWidget(makeRow("Terminal permission bypass", "Start interactive terminals with --dangerously-skip-permissions.", bypassSw));
+
+    auto *cwdBtn = makeGlassPill("Choose...");
+    connect(cwdBtn, &QPushButton::clicked, this, [this]() {
+        const QString d = QFileDialog::getExistingDirectory(this, "Default Working Directory", m_form.defaultCwd);
+        if (!d.isEmpty()) m_form.defaultCwd = d;
+    });
+    gpVl->addWidget(makeRow("Default working directory", m_form.defaultCwd, cwdBtn, false));
+    vl->addWidget(gpCard);
+
+    auto [profCard, profVl] = makeCardGroup();
+    auto *nameEdit = new QLineEdit(m_form.username);
+    nameEdit->setFixedWidth(190);
+    nameEdit->setStyleSheet("QLineEdit { background: rgba(0,0,0,0.35); color: #f4f4f5; border: 1px solid rgba(255,255,255,0.10); border-radius: 11px; padding: 6px 12px; font-size: 12px; } QLineEdit:focus { border-color: #3b82f6; }");
+    connect(nameEdit, &QLineEdit::textChanged, this, [this](const QString &txt) { m_form.username = txt; });
+    profVl->addWidget(makeRow("Display name", "Shown in the welcome greeting.", nameEdit));
+
+    auto *agyBtn = makeGlassPill("Browse...");
+    connect(agyBtn, &QPushButton::clicked, this, [this]() {
+        const QString f = QFileDialog::getOpenFileName(this, "Select agy binary", m_form.agyPath);
+        if (!f.isEmpty()) m_form.agyPath = f;
+    });
+    profVl->addWidget(makeRow("agy CLI binary", m_agy.found ? (m_agy.path + " (" + m_agy.source + ")") : "Not found", agyBtn, false));
+    vl->addWidget(profCard);
+    vl->addStretch();
+    return wrapScroll(page);
+}
+
+QWidget *AntigravitySettingsDialog::buildModelsPage() {
+    auto *page = new QWidget;
+    auto *vl = new QVBoxLayout(page);
+    vl->setContentsMargins(40, 32, 40, 32);
+    vl->setSpacing(20);
+
+    auto *t = new QLabel("Models & Usage");
+    t->setStyleSheet("color: #ffffff; font-size: 20px; font-weight: 600;");
+    auto *sub = new QLabel("Manage your model quota, defaults, and AI credits.");
+    sub->setStyleSheet("color: #71717a; font-size: 12.5px;");
+    vl->addWidget(t);
+    vl->addWidget(sub);
+
+    auto [credCard, credVl] = makeCardGroup();
+    auto *overSw = new ToggleSwitch(m_form.aiCreditOverages);
+    connect(overSw, &QAbstractButton::toggled, this, [this](bool on) { m_form.aiCreditOverages = on; });
+    credVl->addWidget(makeRow("Enable AI credit overages", "Use AI credits once model quota is exhausted.", overSw, false));
+    vl->addWidget(credCard);
+
+    auto [qCard, qVl] = makeCardGroup();
+    int geminiPct = 100;
+    for (const auto &acc : m_accounts) {
+        for (const auto &it : acc.weekly.items) {
+            if (it.group == "Gemini") geminiPct = it.percent;
+        }
+    }
+    auto *ringWrap = new QWidget;
+    ringWrap->setStyleSheet("background: transparent; border: none;");
+    auto *rwl = new QHBoxLayout(ringWrap);
+    rwl->setContentsMargins(0, 0, 0, 0);
+    rwl->setSpacing(10);
+    auto *pctLbl = new QLabel(QString::number(geminiPct) + "%");
+    pctLbl->setStyleSheet("color: #f4f4f5; font-size: 13px; font-weight: 500; border: none;");
+    rwl->addWidget(pctLbl);
+    rwl->addWidget(new CircularProgressRing(geminiPct, 24));
+    qVl->addWidget(makeRow("Weekly Limit Remaining", "Remaining weekly quota across Gemini models.", ringWrap));
+
+    auto *mCombo = new QComboBox;
+    mCombo->setStyleSheet("QComboBox { background: rgba(255,255,255,0.06); color: #e4e4e7; border: 1px solid rgba(255,255,255,0.09); border-radius: 12px; padding: 6px 14px; font-size: 12px; }");
+    for (const auto &m : m_models) mCombo->addItem(m.label, m.id);
+    mCombo->setCurrentIndex(qMax(0, mCombo->findData(m_form.defaultModel)));
+    connect(mCombo, &QComboBox::currentIndexChanged, this, [this, mCombo]() { m_form.defaultModel = mCombo->currentData().toString(); });
+    qVl->addWidget(makeRow("Default Model", "Model selected for new conversations.", mCombo, false));
+    vl->addWidget(qCard);
+    vl->addStretch();
+    return wrapScroll(page);
+}
+
+QWidget *AntigravitySettingsDialog::buildAccountsPage() {
+    auto *page = new QWidget;
+    auto *vl = new QVBoxLayout(page);
+    vl->setContentsMargins(40, 32, 40, 32);
+    vl->setSpacing(20);
+
+    auto *top = new QHBoxLayout;
+    auto *t = new QLabel("Accounts & Weekly Quotas");
+    t->setStyleSheet("color: #ffffff; font-size: 20px; font-weight: 600;");
+    top->addWidget(t);
+    top->addStretch();
+
+    auto *addBtn = new QPushButton("+ Add Account");
+    addBtn->setCursor(Qt::PointingHandCursor);
+    addBtn->setStyleSheet(
+        "QPushButton { background: #3b82f6; color: #ffffff; border: none; border-radius: 12px; padding: 6px 16px; font-size: 12px; font-weight: 600; }"
+        "QPushButton:hover { background: #2563eb; }"
+    );
+    connect(addBtn, &QPushButton::clicked, this, [this]() {
+        emit addAccountRequested();
+        setAccounts(m_backend->listAccounts());
+    });
+    top->addWidget(addBtn);
+
+    auto *ref = makeGlassPill("Refresh");
+    connect(ref, &QPushButton::clicked, this, [this]() {
+        emit refreshWeeklyRequested();
+        setAccounts(m_backend->listAccounts());
+        if (m_toast) m_toast->showMessage("Weekly limits refreshed");
+    });
+    top->addWidget(ref);
+    vl->addLayout(top);
+
+    auto [card, cvl] = makeCardGroup();
+    m_accountsListLayout = cvl;
+    rebuildAccountsList();
+    vl->addWidget(card);
+    vl->addStretch();
+    return wrapScroll(page);
+}
+
+void AntigravitySettingsDialog::rebuildAccountsList() {
+    if (!m_accountsListLayout) return;
+    while (QLayoutItem *it = m_accountsListLayout->takeAt(0)) {
+        if (it->widget()) it->widget()->deleteLater();
+        delete it;
+    }
+    for (int i = 0; i < m_accounts.size(); ++i) {
+        const auto &acc = m_accounts[i];
+        auto *rightW = new QWidget;
+        rightW->setStyleSheet("background: transparent; border: none;");
+        auto *rhl = new QHBoxLayout(rightW);
+        rhl->setContentsMargins(0, 0, 0, 0);
+        rhl->setSpacing(8);
+
+        auto *badge = new QLabel(acc.loggedIn ? "Connected" : "Offline");
+        badge->setStyleSheet(QString("background: %1; color: %2; border-radius: 10px; padding: 3px 10px; font-size: 11px; border: none;")
+                                 .arg(acc.loggedIn ? "rgba(16,185,129,0.16)" : "rgba(113,113,122,0.22)", acc.loggedIn ? "#34d399" : "#a1a1aa"));
+        rhl->addWidget(badge);
+
+        if (!acc.loggedIn) {
+            auto *loginB = makeGlassPill("Login", true);
+            connect(loginB, &QPushButton::clicked, this, [this, id = acc.id]() {
+                emit loginAccountRequested(id);
+                setAccounts(m_backend->listAccounts());
+            });
+            rhl->addWidget(loginB);
+        }
+
+        if (!acc.isMain) {
+            auto *delB = new QPushButton("Delete");
+            delB->setCursor(Qt::PointingHandCursor);
+            delB->setProperty("confirming", false);
+            delB->setStyleSheet(
+                "QPushButton { background: rgba(239,68,68,0.12); color: #fca5a5; border: 1px solid rgba(239,68,68,0.25); border-radius: 12px; padding: 5px 13px; font-size: 12px; }"
+                "QPushButton:hover { background: rgba(239,68,68,0.22); }"
+            );
+            connect(delB, &QPushButton::clicked, this, [this, delB, id = acc.id, name = acc.name]() {
+                if (!delB->property("confirming").toBool()) {
+                    delB->setProperty("confirming", true);
+                    delB->setText("Confirm?");
+                    delB->setStyleSheet(
+                        "QPushButton { background: #ef4444; color: #ffffff; border: none; border-radius: 12px; padding: 5px 13px; font-size: 12px; font-weight: 600; }"
+                    );
+                    QTimer::singleShot(3000, delB, [delB]() {
+                        delB->setProperty("confirming", false);
+                        delB->setText("Delete");
+                        delB->setStyleSheet(
+                            "QPushButton { background: rgba(239,68,68,0.12); color: #fca5a5; border: 1px solid rgba(239,68,68,0.25); border-radius: 12px; padding: 5px 13px; font-size: 12px; }"
+                        );
+                    });
+                    return;
+                }
+                m_backend->deleteAccount(id);
+                setAccounts(m_backend->listAccounts());
+                emit accountsChanged();
+                if (m_toast) m_toast->showMessage("Removed " + name);
+            });
+            rhl->addWidget(delB);
+        }
+
+        m_accountsListLayout->addWidget(
+            makeRow(acc.name, acc.email.isEmpty() ? (acc.isMain ? "Main profile" : "Not logged in") : acc.email, rightW, i < m_accounts.size() - 1)
+        );
+    }
+}
+
+QWidget *AntigravitySettingsDialog::buildShortcutsPage() {
+    auto *page = new QWidget;
+    auto *vl = new QVBoxLayout(page);
+    vl->setContentsMargins(40, 32, 40, 32);
+    vl->setSpacing(20);
+    auto *t = new QLabel("Shortcuts");
+    t->setStyleSheet("color: #ffffff; font-size: 20px; font-weight: 600;");
+    vl->addWidget(t);
+    auto [card, cvl] = makeCardGroup();
+    const QVector<QPair<QString, QString>> list = {
+        {"New Conversation", "Ctrl + N"}, {"Toggle Sidebar", "Ctrl + B"}, {"Search History", "Ctrl + K"},
+        {"Cycle Permission Mode", "Shift + Tab"}, {"Open Settings", "Ctrl + ,"}, {"Abort Turn", "Esc"}
+    };
+    for (int i = 0; i < list.size(); ++i) {
+        auto *k = new QLabel(list[i].second);
+        k->setStyleSheet("background: rgba(255,255,255,0.06); color: #e4e4e7; border: 1px solid rgba(255,255,255,0.09); border-radius: 9px; padding: 4px 10px; font-family: monospace; font-size: 11px;");
+        cvl->addWidget(makeRow(list[i].first, "", k, i < list.size() - 1));
+    }
+    vl->addWidget(card);
+    vl->addStretch();
+    return wrapScroll(page);
+}
+
+QWidget *AntigravitySettingsDialog::buildApplicationPage() {
+    auto *page = new QWidget;
+    auto *vl = new QVBoxLayout(page);
+    vl->setContentsMargins(40, 32, 40, 32);
+    vl->setSpacing(20);
+    auto *t = new QLabel("Application");
+    t->setStyleSheet("color: #ffffff; font-size: 20px; font-weight: 600;");
+    vl->addWidget(t);
+    auto [card, cvl] = makeCardGroup();
+    cvl->addWidget(makeRow("Platform", m_agy.platform, new QLabel(m_agy.source)));
+    cvl->addWidget(makeRow("Accounts directory", m_backend->accountsRoot(), new QLabel("")));
+    cvl->addWidget(makeRow("Weekly cache", m_backend->weeklyCacheDir(), new QLabel(""), false));
+    vl->addWidget(card);
+    vl->addStretch();
+    return wrapScroll(page);
+}

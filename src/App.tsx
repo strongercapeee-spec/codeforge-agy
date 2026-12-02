@@ -1,26 +1,37 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
+  ArrowLeft,
+  ArrowRight,
   Bell,
+  Briefcase,
   Check,
-  ChevronDown,
-  ChevronRight,
+  Clock,
+  Columns2,
   ExternalLink,
+  Folder,
+  FolderOpen,
+  FolderPlus,
   LayoutGrid,
+  ListFilter,
   LogOut,
   MessageSquare,
+  Minus,
+  MoreVertical,
   PanelLeft,
   PanelRight,
   Pencil,
   Plus,
-  RefreshCw,
+  Search,
   Settings,
+  Square,
   Terminal as TerminalIcon,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { AccountModal, type AccountModalState } from './components/AccountModal';
-import { ChatPane, type ChatPaneState } from './components/ChatPane';
+import { AntigravityArchLogo, ChatPane, type ChatPaneState } from './components/ChatPane';
 import { RightPanel, type RightTab } from './components/RightPanel';
 import { SettingsModal } from './components/SettingsModal';
 import { TerminalPane, type TerminalBufferStore } from './components/TerminalPane';
@@ -68,15 +79,13 @@ export default function App() {
   const [activePaneId, setActivePaneId] = useState<string | null>(null);
   const [maximizedPaneId, setMaximizedPaneId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [rightOpen, setRightOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(false);
   const [rightTab, setRightTab] = useState<RightTab>('dashboard');
   const [expandedAccounts, setExpandedAccounts] = useState<Record<string, boolean>>({});
   const [modelsByAccount, setModelsByAccount] = useState<Record<string, AgyModelInfo[]>>({});
   const [modal, setModal] = useState<AccountModalState>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [refreshingWeekly, setRefreshingWeekly] = useState(false);
-  const [editingUsername, setEditingUsername] = useState(false);
-  const [usernameDraft, setUsernameDraft] = useState('');
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
 
   const buffersRef = useRef<Map<string, string>>(new Map());
@@ -483,20 +492,6 @@ export default function App() {
     if (maximizedPaneId === pane.paneId) setMaximizedPaneId(null);
   };
 
-  const saveUsername = async () => {
-    if (!state) return;
-    setEditingUsername(false);
-    const trimmed = usernameDraft.trim();
-    if (trimmed === state.settings.username) return;
-    try {
-      const updated = await api.saveSettings({ ...state.settings, username: trimmed });
-      setState(updated);
-      showToast('Benutzername gespeichert.');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err), true);
-    }
-  };
-
   const handleRefreshWeekly = async () => {
     setRefreshingWeekly(true);
     try {
@@ -514,13 +509,11 @@ export default function App() {
     state?.settings.username.trim() ||
     state?.accounts.find((a) => !a.isMain)?.name ||
     'CodeForge';
-  const avatarLetter = displayUsername.slice(0, 1).toUpperCase();
   const activeChatCount = panes.filter((p) => p.kind === 'chat' && p.activeTurnId).length;
   const visiblePanes = maximizedPaneId
     ? panes.filter((p) => p.paneId === maximizedPaneId)
     : panes;
 
-  // Stack 1-2 panes vertically (exact BridgeMind 2-pane stack!) or 2-col grid for 3+ panes.
   const paneLayoutClass =
     maximizedPaneId || visiblePanes.length <= 1
       ? 'grid-cols-1'
@@ -534,142 +527,263 @@ export default function App() {
     return modelsByAccount[accId] ?? FALLBACK_MODELS;
   }, [panes, activePaneId, modelsByAccount, state]);
 
+  const primaryAccountId =
+    state?.accounts.find((a) => !a.isMain)?.id ?? state?.accounts[0]?.id ?? '-';
+
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#07080b] text-slate-100 select-none">
-      {/* Top Window Chrome Bar (NO 3 tabs!) */}
-      <header className="flex h-10 shrink-0 items-center justify-between border-b border-white/[0.06] bg-[#08090c] px-3">
-        <div className="flex items-center gap-3">
-          {/* Window traffic lights */}
-          <div className="flex items-center gap-1.5">
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0b0b0d] text-zinc-100 select-none">
+      {/* Top Window Chrome Bar matching Antigravity */}
+      <header className="shrink-0 bg-[#141416]">
+        {/* Top menu bar */}
+        <div className="flex h-7 items-center justify-between px-3 text-[11.5px] text-zinc-400">
+          <div className="flex items-center gap-3.5">
             <button
               type="button"
-              onClick={() => isTauriRuntime() && void getCurrentWindow().close()}
-              title="Schliessen"
-              className="h-3 w-3 rounded-full bg-[#ff5f57] transition-opacity hover:opacity-80"
-            />
+              onClick={() => setSettingsOpen(true)}
+              className="hover:text-zinc-100"
+            >
+              Antigravity
+            </button>
+            <button
+              type="button"
+              onClick={() => openChatPane(primaryAccountId)}
+              className="hover:text-zinc-100"
+            >
+              Workspace
+            </button>
+            <button
+              type="button"
+              onClick={() => setRightOpen((v) => !v)}
+              className="hover:text-zinc-100"
+            >
+              View
+            </button>
+            <button
+              type="button"
+              onClick={() => void openGridTerminals()}
+              className="hover:text-zinc-100"
+            >
+              Window
+            </button>
+          </div>
+
+          <div data-tauri-drag-region className="h-full flex-1" />
+
+          {/* Window controls */}
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => isTauriRuntime() && void getCurrentWindow().minimize()}
               title="Minimieren"
-              className="h-3 w-3 rounded-full bg-[#febc2e] transition-opacity hover:opacity-80"
-            />
+              className="flex h-5 w-5 items-center justify-center rounded-full text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100"
+            >
+              <Minus className="h-3 w-3" />
+            </button>
             <button
               type="button"
               onClick={() => isTauriRuntime() && void getCurrentWindow().toggleMaximize()}
               title="Maximieren"
-              className="h-3 w-3 rounded-full bg-[#28c840] transition-opacity hover:opacity-80"
-            />
+              className="flex h-5 w-5 items-center justify-center rounded-full text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100"
+            >
+              <Square className="h-2.5 w-2.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => isTauriRuntime() && void getCurrentWindow().close()}
+              title="Schliessen"
+              className="flex h-5 w-5 items-center justify-center rounded-full text-zinc-400 hover:bg-red-500/20 hover:text-red-300"
+            >
+              <X className="h-3 w-3" />
+            </button>
           </div>
-
-          <div className="flex items-center gap-2 pl-1">
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-gradient-to-br from-amber-400 via-orange-500 to-sky-500 text-[11px] font-black text-black">
-              C
-            </span>
-            <span className="text-xs font-semibold tracking-tight text-slate-100">CodeForge</span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setSidebarOpen((v) => !v)}
-            title="Sidebar ein/ausblenden"
-            className="rounded p-1 text-slate-400 hover:bg-white/[0.06] hover:text-slate-100"
-          >
-            <PanelLeft className="h-3.5 w-3.5" />
-          </button>
         </div>
 
-        {/* Clean drag region in center — NO 3 tabs! */}
-        <div data-tauri-drag-region className="h-full flex-1" />
+        {/* Navigation & Toolbar Row */}
+        <div className="flex h-8 items-center justify-between border-b border-white/[0.06] px-2.5">
+          <div className="flex items-center gap-1 text-zinc-400">
+            <div className="mr-1.5 flex items-center justify-center px-1">
+              <AntigravityArchLogo size={16} />
+            </div>
+            <button
+              type="button"
+              onClick={() => setSidebarOpen((v) => !v)}
+              title="Sidebar ein/ausblenden"
+              className="rounded-md p-1 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
+            >
+              <PanelLeft className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void openGridTerminals()}
+              title="Terminal-Grid"
+              className="rounded-md p-1 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
+            >
+              <Columns2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const idx = panes.findIndex((p) => p.paneId === activePaneId);
+                if (idx > 0) setActivePaneId(panes[idx - 1].paneId);
+              }}
+              title="Vorheriger Tab"
+              className="rounded-md p-1 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const idx = panes.findIndex((p) => p.paneId === activePaneId);
+                if (idx >= 0 && idx < panes.length - 1) setActivePaneId(panes[idx + 1].paneId);
+              }}
+              title="Naechster Tab"
+              className="rounded-md p-1 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
+            >
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRightOpen(true);
+                setRightTab('history');
+              }}
+              title="Verlauf durchsuchen"
+              className="rounded-md p-1 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
+            >
+              <Search className="h-3.5 w-3.5" />
+            </button>
+          </div>
 
-        {/* Right utility actions */}
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => void openGridTerminals()}
-            title="Alle Accounts im Terminal-Grid starten"
-            className="rounded-md p-1.5 text-slate-400 hover:bg-white/[0.06] hover:text-white"
-          >
-            <LayoutGrid className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setRightOpen(true);
-              setRightTab('sessions');
-            }}
-            title="Sessions"
-            className="relative rounded-md p-1.5 text-slate-400 hover:bg-white/[0.06] hover:text-white"
-          >
-            <Bell className="h-3.5 w-3.5" />
-            {(activeChatCount > 0 || (state?.guiSessions.length ?? 0) > 0 || (state?.externalSessions.length ?? 0) > 0) && (
-              <span className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-orange-400" />
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setRightOpen((v) => !v)}
-            title="Dashboard & Verlauf ein/ausblenden"
-            className={`rounded-md p-1.5 transition-colors ${
-              rightOpen
-                ? 'bg-white/[0.08] text-white'
-                : 'text-slate-400 hover:bg-white/[0.06] hover:text-white'
-            }`}
-          >
-            <PanelRight className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            title="Einstellungen"
-            className="rounded-md p-1.5 text-slate-400 hover:bg-white/[0.06] hover:text-white"
-          >
-            <Settings className="h-3.5 w-3.5" />
-          </button>
+          <div data-tauri-drag-region className="h-full flex-1" />
+
+          <div className="flex items-center gap-1 text-zinc-400">
+            <button
+              type="button"
+              onClick={() => {
+                setRightOpen(true);
+                setRightTab('sessions');
+              }}
+              title="Aktive Sessions"
+              className="relative rounded-md p-1 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
+            >
+              <Bell className="h-3.5 w-3.5" />
+              {(activeChatCount > 0 ||
+                (state?.guiSessions.length ?? 0) > 0 ||
+                (state?.externalSessions.length ?? 0) > 0) && (
+                <span className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-[#3b82f6]" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setRightOpen((v) => !v)}
+              title="Dashboard & Verlauf"
+              className={`rounded-md p-1 transition-colors ${
+                rightOpen
+                  ? 'bg-white/[0.08] text-zinc-100'
+                  : 'hover:bg-white/[0.06] hover:text-zinc-100'
+              }`}
+            >
+              <PanelRight className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              title="Einstellungen"
+              className="rounded-md p-1 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
+            >
+              <MoreVertical className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Main 3-Column Body */}
+      {/* Main Body */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Left Sidebar */}
+        {/* Left Sidebar matching Antigravity */}
         {sidebarOpen && (
-          <aside className="flex w-60 shrink-0 flex-col border-r border-white/[0.06] bg-[#0a0c10]">
-            <div className="flex items-center justify-between px-3.5 py-2.5">
-              <span className="text-[11px] font-semibold text-slate-400">Workspaces</span>
+          <aside className="flex w-[248px] shrink-0 flex-col border-r border-white/[0.06] bg-[#141416]">
+            {/* Top Primary Actions */}
+            <div className="space-y-1 px-2.5 pt-2.5 pb-2">
               <button
                 type="button"
-                onClick={() => setModal({ kind: 'add' })}
-                title="Account hinzufuegen"
-                className="rounded p-1 text-slate-400 hover:bg-white/[0.06] hover:text-white"
+                onClick={() => openChatPane(primaryAccountId)}
+                className="flex w-full items-center gap-2 rounded-lg border border-white/[0.07] bg-[#232327] px-3 py-1.5 text-left text-[12.5px] font-medium text-zinc-100 transition-colors hover:bg-[#2a2a2f]"
               >
-                <Plus className="h-3.5 w-3.5" />
+                <Plus className="h-3.5 w-3.5 text-zinc-300" />
+                <span>New Conversation</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setRightOpen(true);
+                  setRightTab('sessions');
+                }}
+                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] text-zinc-400 transition-colors hover:bg-white/[0.05] hover:text-zinc-100"
+              >
+                <Clock className="h-3.5 w-3.5 text-zinc-500" />
+                <span>Automations</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setRightOpen(true);
+                  setRightTab('dashboard');
+                }}
+                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] text-zinc-400 transition-colors hover:bg-white/[0.05] hover:text-zinc-100"
+              >
+                <Briefcase className="h-3.5 w-3.5 text-zinc-500" />
+                <span>Customizations</span>
               </button>
             </div>
 
-            <div className="flex-1 space-y-1 overflow-y-auto px-2 pb-3">
+            {/* Projects / Accounts Section */}
+            <div className="flex items-center justify-between px-3.5 pt-3 pb-1.5">
+              <span className="text-[11px] font-medium text-zinc-500">Projects</span>
+              <div className="flex items-center gap-1 text-zinc-500">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRightOpen(true);
+                    setRightTab('dashboard');
+                  }}
+                  title="Limits & Uebersicht"
+                  className="rounded p-0.5 hover:bg-white/[0.06] hover:text-zinc-200"
+                >
+                  <ListFilter className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModal({ kind: 'add' })}
+                  title="Neuen Account / Projekt anlegen"
+                  className="rounded p-0.5 hover:bg-white/[0.06] hover:text-zinc-200"
+                >
+                  <FolderPlus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 space-y-2 overflow-y-auto px-2 pb-3">
               {state?.accounts.map((acc) => {
-                const isExpanded = Boolean(expandedAccounts[acc.id]);
+                const isExpanded = expandedAccounts[acc.id] ?? true;
                 const accConvs = state.conversations.filter((c) => c.accountId === acc.id);
-                const activeCount =
-                  panes.filter(
-                    (p) =>
-                      (p.kind === 'chat' && p.accountId === acc.id) ||
-                      (p.kind === 'terminal' && p.session.accountId === acc.id),
-                  ).length + accConvs.length;
+                const hasActive = panes.some(
+                  (p) =>
+                    (p.kind === 'chat' && p.accountId === acc.id) ||
+                    (p.kind === 'terminal' && p.session.accountId === acc.id),
+                );
 
                 return (
                   <AccountTreeItem
                     key={acc.id}
                     account={acc}
                     expanded={isExpanded}
-                    count={activeCount}
-                    conversations={accConvs.slice(0, 4)}
-                    hasActivePane={panes.some(
-                      (p) =>
-                        (p.kind === 'chat' && p.accountId === acc.id) ||
-                        (p.kind === 'terminal' && p.session.accountId === acc.id),
-                    )}
+                    conversations={accConvs}
+                    hasActivePane={hasActive}
                     onToggle={() => {
-                      setExpandedAccounts((prev) => ({ ...prev, [acc.id]: !prev[acc.id] }));
+                      setExpandedAccounts((prev) => ({ ...prev, [acc.id]: !isExpanded }));
                       void loadModelsFor(acc.id);
                     }}
                     onStartChat={() => openChatPane(acc.id)}
@@ -695,113 +809,61 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setModal({ kind: 'add' })}
-                  className="mt-2 w-full rounded-lg border border-dashed border-white/[0.08] p-3 text-center text-[11px] text-slate-400 hover:border-white/[0.16] hover:text-slate-200"
+                  className="mt-2 w-full rounded-lg border border-dashed border-white/[0.08] p-2.5 text-center text-[11.5px] text-zinc-400 hover:border-white/[0.16] hover:text-zinc-200"
                 >
-                  + Account anlegen
+                  + Add Account
                 </button>
               )}
             </div>
 
-            {/* Bottom Account Footer — custom editable username, NO Pro / Credits */}
-            <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-t border-white/[0.06] bg-[#090b0f] px-3">
-              <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white">
-                  {avatarLetter}
-                </div>
-                <div className="min-w-0 flex-1">
-                  {editingUsername ? (
-                    <input
-                      autoFocus
-                      type="text"
-                      value={usernameDraft}
-                      onChange={(e) => setUsernameDraft(e.target.value)}
-                      onBlur={() => void saveUsername()}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') void saveUsername();
-                        if (e.key === 'Escape') setEditingUsername(false);
-                      }}
-                      className="w-full rounded border border-orange-500/50 bg-[#08090c] px-1.5 py-0.5 text-xs text-white focus:outline-none"
-                    />
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUsernameDraft(state?.settings.username ?? '');
-                        setEditingUsername(true);
-                      }}
-                      title="Klicken um eigenen Benutzernamen festzulegen"
-                      className="group flex w-full items-center gap-1 text-left"
-                    >
-                      <span className="truncate text-xs font-medium text-slate-100">
-                        {displayUsername}
-                      </span>
-                      <Pencil className="h-2.5 w-2.5 shrink-0 text-slate-500 opacity-0 group-hover:opacity-100" />
-                    </button>
-                  )}
-                  <div className="truncate text-[10px] text-slate-500">
-                    {state?.accounts.filter((a) => a.loggedIn).length ?? 0} aktiv ·{' '}
-                    {state?.agy.found ? 'agy bereit' : 'agy fehlt'}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex shrink-0 items-center gap-1 text-slate-400">
-                <button
-                  type="button"
-                  onClick={() => void handleRefreshWeekly()}
-                  disabled={refreshingWeekly}
-                  title="Weekly-Limits aktualisieren"
-                  className="rounded p-1 hover:bg-white/[0.06] hover:text-white disabled:opacity-40"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${refreshingWeekly ? 'animate-spin' : ''}`} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSettingsOpen(true)}
-                  title="Einstellungen"
-                  className="rounded p-1 hover:bg-white/[0.06] hover:text-white"
-                >
-                  <Settings className="h-3.5 w-3.5" />
-                </button>
-              </div>
+            {/* Bottom Settings Footer */}
+            <div className="shrink-0 border-t border-white/[0.06] px-2.5 py-2">
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] text-zinc-400 transition-colors hover:bg-white/[0.05] hover:text-zinc-100"
+              >
+                <Settings className="h-3.5 w-3.5 text-zinc-500" />
+                <span>Settings</span>
+              </button>
             </div>
           </aside>
         )}
 
-        {/* Center + Right Split Workspace */}
-        <main className="relative flex min-w-0 flex-1 gap-2 p-2">
+        {/* Center + Optional Right Split Workspace */}
+        <main className="relative flex min-w-0 flex-1 gap-2 bg-[#0b0b0d]">
           {/* Center Multi-Pane Area */}
           <div className="min-w-0 flex-1">
             {visiblePanes.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center rounded-xl border border-white/[0.07] bg-[#0c0e13] p-8 text-center">
+              <div className="flex h-full flex-col items-center justify-center bg-[#0b0b0d] p-8 text-center">
                 <div className="max-w-md space-y-4">
-                  <h2 className="text-base font-semibold text-white">Kein aktiver Workspace</h2>
-                  <p className="text-xs text-slate-400">
-                    Waehle links einen Account fuer einen Headless-Chat oder oeffne ein Terminal-Grid.
-                  </p>
-                  <div className="flex flex-wrap justify-center gap-2">
+                  <AntigravityArchLogo size={56} className="mx-auto" />
+                  <h2 className="text-[19px] font-normal text-zinc-100">
+                    Hey {displayUsername}, what should we build today?
+                  </h2>
+                  <div className="flex flex-wrap justify-center gap-2 pt-2">
                     <button
                       type="button"
-                      onClick={() => openChatPane(state?.accounts[0]?.id ?? '-')}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-orange-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-orange-500"
+                      onClick={() => openChatPane(primaryAccountId)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#3b82f6] px-4 py-2 text-xs font-medium text-white hover:bg-[#2563eb]"
                     >
                       <MessageSquare className="h-3.5 w-3.5" />
-                      Neuer Antigravity Chat
+                      New Conversation
                     </button>
                     <button
                       type="button"
                       onClick={() => void openGridTerminals()}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-white/[0.08]"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#18181b] px-4 py-2 text-xs font-medium text-zinc-200 hover:bg-[#222226]"
                     >
                       <LayoutGrid className="h-3.5 w-3.5" />
-                      Terminal-Grid
+                      Terminal Grid
                     </button>
                   </div>
                 </div>
               </div>
             ) : (
               <div
-                className={`grid h-full gap-2 ${paneLayoutClass}`}
+                className={`grid h-full ${visiblePanes.length > 1 ? 'gap-2 p-2' : ''} ${paneLayoutClass}`}
                 style={{ gridAutoRows: 'minmax(0, 1fr)' }}
               >
                 {visiblePanes.map((pane) =>
@@ -809,11 +871,13 @@ export default function App() {
                     <ChatPane
                       key={pane.paneId}
                       pane={pane}
+                      username={displayUsername}
                       accounts={state?.accounts ?? []}
                       models={modelsByAccount[pane.accountId] ?? FALLBACK_MODELS}
                       active={pane.paneId === activePaneId}
                       maximized={maximizedPaneId === pane.paneId}
                       canMaximize={panes.length > 1}
+                      showPaneHeader={visiblePanes.length > 1}
                       onFocus={() => setActivePaneId(pane.paneId)}
                       onSend={(prompt) => void sendHeadlessPrompt(pane.paneId, prompt)}
                       onAbort={() => void abortHeadlessTurn(pane.paneId)}
@@ -859,65 +923,67 @@ export default function App() {
 
           {/* Right Dashboard / History / Sessions Panel */}
           {rightOpen && state && (
-            <RightPanel
-              tab={rightTab}
-              onChangeTab={setRightTab}
-              onClose={() => setRightOpen(false)}
-              accounts={state.accounts}
-              agy={state.agy}
-              conversations={state.conversations}
-              guiSessions={state.guiSessions}
-              externalSessions={state.externalSessions}
-              activeChatsCount={activeChatCount}
-              refreshingWeekly={refreshingWeekly}
-              onRefreshWeekly={() => void handleRefreshWeekly()}
-              onNewChat={(accId) => openChatPane(accId)}
-              onNewTerminal={(accId) => void openTerminalPane(accId)}
-              onStartExternal={(accId) =>
-                void api
-                  .startExternalAccount(accId, state.settings.defaultCwd || state.paths.realHome)
-                  .then((m) => showToast(m))
-                  .catch((e) => showToast(String(e), true))
-              }
-              onStartExternalGrid={() =>
-                void api
-                  .startExternalGrid(state.settings.defaultCwd || state.paths.realHome)
-                  .then((m) => showToast(m))
-                  .catch((e) => showToast(String(e), true))
-              }
-              onOpenConversation={(c) => void openConversation(c)}
-              onDeleteConversation={(c) =>
-                void api
-                  .deleteConversation(c.accountId, c.conversationId)
-                  .then(() => loadState())
-                  .catch((e) => showToast(String(e), true))
-              }
-              onFocusPty={(sid) => setActivePaneId(`term-${sid}`)}
-              onKillPty={(sid) => {
-                const target = panes.find(
-                  (p) => p.kind === 'terminal' && p.session.sessionId === sid,
-                );
-                if (target) {
-                  void closePane(target);
-                } else {
-                  void api.ptyKill(sid).then(() => loadState());
+            <div className="py-2 pr-2">
+              <RightPanel
+                tab={rightTab}
+                onChangeTab={setRightTab}
+                onClose={() => setRightOpen(false)}
+                accounts={state.accounts}
+                agy={state.agy}
+                conversations={state.conversations}
+                guiSessions={state.guiSessions}
+                externalSessions={state.externalSessions}
+                activeChatsCount={activeChatCount}
+                refreshingWeekly={refreshingWeekly}
+                onRefreshWeekly={() => void handleRefreshWeekly()}
+                onNewChat={(accId) => openChatPane(accId)}
+                onNewTerminal={(accId) => void openTerminalPane(accId)}
+                onStartExternal={(accId) =>
+                  void api
+                    .startExternalAccount(accId, state.settings.defaultCwd || state.paths.realHome)
+                    .then((m) => showToast(m))
+                    .catch((e) => showToast(String(e), true))
                 }
-              }}
-              onKillExternal={(name) =>
-                void api
-                  .killExternalSession(name)
-                  .then(() => loadState())
-                  .catch((e) => showToast(String(e), true))
-              }
-            />
+                onStartExternalGrid={() =>
+                  void api
+                    .startExternalGrid(state.settings.defaultCwd || state.paths.realHome)
+                    .then((m) => showToast(m))
+                    .catch((e) => showToast(String(e), true))
+                }
+                onOpenConversation={(c) => void openConversation(c)}
+                onDeleteConversation={(c) =>
+                  void api
+                    .deleteConversation(c.accountId, c.conversationId)
+                    .then(() => loadState())
+                    .catch((e) => showToast(String(e), true))
+                }
+                onFocusPty={(sid) => setActivePaneId(`term-${sid}`)}
+                onKillPty={(sid) => {
+                  const target = panes.find(
+                    (p) => p.kind === 'terminal' && p.session.sessionId === sid,
+                  );
+                  if (target) {
+                    void closePane(target);
+                  } else {
+                    void api.ptyKill(sid).then(() => loadState());
+                  }
+                }}
+                onKillExternal={(name) =>
+                  void api
+                    .killExternalSession(name)
+                    .then(() => loadState())
+                    .catch((e) => showToast(String(e), true))
+                }
+              />
+            </div>
           )}
 
           {toast && (
             <div
-              className={`fixed right-4 bottom-4 z-50 flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium shadow-2xl ${
+              className={`fixed right-4 bottom-4 z-50 flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium shadow-2xl ${
                 toast.error
                   ? 'border-red-500/40 bg-red-950/95 text-red-200'
-                  : 'border-white/[0.1] bg-[#12151d] text-slate-100'
+                  : 'border-white/[0.1] bg-[#18181b] text-zinc-100'
               }`}
             >
               {!toast.error && <Check className="h-3.5 w-3.5 text-emerald-400" />}
@@ -963,8 +1029,11 @@ export default function App() {
           openModal={settingsOpen}
           settings={state.settings}
           agy={state.agy}
+          accounts={state.accounts}
           models={activeAccountModels}
           paths={state.paths}
+          refreshingWeekly={refreshingWeekly}
+          onRefreshWeekly={() => void handleRefreshWeekly()}
           onClose={() => setSettingsOpen(false)}
           onSave={async (next: AppSettings) => {
             const updated = await api.saveSettings(next);
@@ -977,10 +1046,20 @@ export default function App() {
   );
 }
 
+function formatRelShort(ts: number): string {
+  if (!ts) return '';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return `${diffSec}s`;
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h`;
+  return `${Math.floor(hrs / 24)}d`;
+}
+
 interface AccountTreeItemProps {
   account: AccountInfo;
   expanded: boolean;
-  count: number;
   conversations: ConversationSummary[];
   hasActivePane: boolean;
   onToggle: () => void;
@@ -996,7 +1075,6 @@ interface AccountTreeItemProps {
 function AccountTreeItem({
   account,
   expanded,
-  count,
   conversations,
   hasActivePane,
   onToggle,
@@ -1008,135 +1086,109 @@ function AccountTreeItem({
   onLogout,
   onDelete,
 }: AccountTreeItemProps) {
+  const [showAll, setShowAll] = useState(false);
+  const visibleConvs = showAll ? conversations : conversations.slice(0, 5);
+
   return (
     <div className="space-y-0.5">
-      <button
-        type="button"
-        onClick={onToggle}
-        className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-xs transition-colors ${
-          expanded
-            ? 'bg-white/[0.06] text-white font-medium'
-            : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
-        }`}
-      >
-        <div className="flex min-w-0 items-center gap-1.5">
+      <div className="group flex items-center justify-between rounded-lg px-2 py-1 hover:bg-white/[0.04]">
+        <button
+          type="button"
+          onClick={onToggle}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left text-[12.5px] font-medium text-zinc-300 group-hover:text-zinc-100"
+        >
           {expanded ? (
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            <FolderOpen className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
           ) : (
-            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+            <Folder className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
           )}
           <span className="truncate">{account.name}</span>
-        </div>
-        {count > 0 && (
-          <span className="ml-1 shrink-0 rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
-            {count}
-          </span>
-        )}
-      </button>
+          {hasActivePane && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#3b82f6]" />}
+        </button>
 
-      {expanded && (
-        <div className="space-y-0.5 pl-4">
+        <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
           <button
             type="button"
             onClick={onStartChat}
-            className="flex w-full items-center gap-2 rounded-md bg-white/[0.04] px-2.5 py-1.5 text-left text-xs text-slate-100 hover:bg-white/[0.08]"
+            title="Neuer Chat"
+            className="rounded p-1 text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100"
           >
-            <span
-              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                hasActivePane ? 'bg-emerald-400' : 'bg-orange-400'
-              }`}
-            />
-            <span className="truncate">Antigravity Chat</span>
+            <Plus className="h-3 w-3" />
           </button>
-
           <button
             type="button"
             onClick={onStartTerminal}
-            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1 text-left text-xs text-slate-400 hover:bg-white/[0.04] hover:text-slate-200"
+            title="Terminal (PTY)"
+            className="rounded p-1 text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100"
           >
-            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-slate-600" />
-            <span className="truncate">Terminal (PTY)</span>
+            <TerminalIcon className="h-3 w-3" />
           </button>
+          <button
+            type="button"
+            onClick={onStartExternal}
+            title="Extern starten"
+            className="rounded p-1 text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100"
+          >
+            <ExternalLink className="h-3 w-3" />
+          </button>
+          {!account.isMain && (
+            <>
+              <button
+                type="button"
+                onClick={onRename}
+                title="Umbenennen"
+                className="rounded p-1 text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100"
+              >
+                <Pencil className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Abmelden"
+                className="rounded p-1 text-zinc-400 hover:bg-white/[0.08] hover:text-amber-300"
+              >
+                <LogOut className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={onDelete}
+                title="Loeschen"
+                className="rounded p-1 text-zinc-400 hover:bg-red-500/15 hover:text-red-300"
+              >
+                <Trash2 className="h-3 w-3" />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
 
-          {conversations.map((conv) => (
+      {expanded && (
+        <div className="space-y-0.5 pl-4">
+          {visibleConvs.map((conv, idx) => (
             <button
               key={conv.conversationId}
               type="button"
               onClick={() => onOpenConversation(conv)}
               title={conv.title}
-              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1 text-left text-[11px] text-slate-500 hover:bg-white/[0.04] hover:text-slate-200"
+              className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[12px] text-zinc-400 transition-colors hover:bg-white/[0.05] hover:text-zinc-100"
             >
-              <MessageSquare className="h-3 w-3 shrink-0 opacity-70" />
               <span className="truncate">{conv.title}</span>
+              <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-zinc-500">
+                <span>{formatRelShort(conv.updatedAt)}</span>
+                {idx < 2 && <span className="h-1.5 w-1.5 rounded-full bg-[#3b82f6]" />}
+              </span>
             </button>
           ))}
 
-          {/* Weekly Limits micro-summary + account actions */}
-          <div className="mt-1 space-y-1 rounded-md border border-white/[0.05] bg-[#08090c] px-2.5 py-1.5">
-            <div className="truncate text-[10px] text-slate-500">
-              {account.email || (account.isMain ? 'Hauptprofil' : 'nicht angemeldet')}
-            </div>
-            {account.weekly.items.map((item) => (
-              <div key={item.group} className="flex items-center gap-2 text-[10px]">
-                <span className="w-16 truncate text-slate-500">{item.group}</span>
-                <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/[0.07]">
-                  <div
-                    className={`h-full rounded-full ${
-                      item.percent >= 50
-                        ? 'bg-emerald-500'
-                        : item.percent >= 20
-                          ? 'bg-amber-400'
-                          : 'bg-red-500'
-                    }`}
-                    style={{ width: `${item.percent}%` }}
-                  />
-                </div>
-                <span className="w-7 text-right font-mono text-slate-400">{item.percent}%</span>
-              </div>
-            ))}
-            {account.weekly.resetLabel && (
-              <div className="truncate text-[10px] text-slate-600">{account.weekly.resetLabel}</div>
-            )}
-
-            <div className="flex items-center justify-end gap-1 pt-0.5">
-              <button
-                type="button"
-                onClick={onStartExternal}
-                title="Extern starten"
-                className="rounded p-1 text-slate-500 hover:bg-white/[0.06] hover:text-slate-200"
-              >
-                <ExternalLink className="h-3 w-3" />
-              </button>
-              {!account.isMain && (
-                <>
-                  <button
-                    type="button"
-                    onClick={onRename}
-                    title="Umbenennen"
-                    className="rounded p-1 text-slate-500 hover:bg-white/[0.06] hover:text-slate-200"
-                  >
-                    <Pencil className="h-3 w-3" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onLogout}
-                    title="Abmelden"
-                    className="rounded p-1 text-slate-500 hover:bg-white/[0.06] hover:text-amber-300"
-                  >
-                    <LogOut className="h-3 w-3" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onDelete}
-                    title="Loeschen"
-                    className="rounded p-1 text-slate-500 hover:bg-red-500/15 hover:text-red-300"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
+          {conversations.length > 5 && (
+            <button
+              type="button"
+              onClick={() => setShowAll((v) => !v)}
+              className="px-2 py-0.5 text-[11px] text-zinc-500 hover:text-zinc-300"
+            >
+              {showAll ? 'Show less' : `See all (${conversations.length})`}
+            </button>
+          )}
         </div>
       )}
     </div>

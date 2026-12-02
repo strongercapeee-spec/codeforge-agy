@@ -1,0 +1,111 @@
+#pragma once
+
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+struct WeeklyLimitItem {
+    QString group;
+    QString remaining;
+    int percent = 0;
+};
+
+struct WeeklyLimitStatus {
+    QVector<WeeklyLimitItem> items;
+    QString resetLabel;
+    bool needsRefresh = true;
+};
+
+struct AccountInfo {
+    QString id;
+    QString name;
+    QString email;
+    QString plan = "Free";
+    bool isMain = false;
+    bool loggedIn = false;
+    QString homePath;
+    WeeklyLimitStatus weekly;
+};
+
+struct AgyDiscovery {
+    bool found = false;
+    QString path;
+    QString source = "missing";
+    QString platform = "linux";
+};
+
+struct AgyModelInfo {
+    QString id;
+    QString label;
+    QString group;
+    QString badge;
+};
+
+struct AppSettings {
+    QString agyPath;
+    QString defaultCwd;
+    bool dangerousSkipPermissions = false;
+    QString username = "Paul";
+    QString defaultModel = "gemini-4-hydrogen-medium";
+    QString defaultEffort = "medium";
+    QString defaultMode = "accept-edits";
+    QString interfaceLayout = "engineering";
+    QString queuedMessages = "queue";
+    QString sendKey = "enter";
+    int voiceVolume = 100;
+    bool aiCreditOverages = false;
+    bool setupCompleted = false;
+    QStringList pinnedConversations;
+};
+
+struct ChatToolStep {
+    QString id;
+    QString name;
+    QString title;
+    QString summary;
+    QString status = "running";
+    QString output;
+};
+
+struct ChatTurn {
+    QString id;
+    QString prompt;
+    QString reasoning;
+    QString response;
+    QVector<ChatToolStep> tools;
+    QString status = "running";
+    QString error;
+    QString model;
+    QString effort;
+    QString mode;
+    double durationSecs = 0.0;
+    int inputTokens = 0;
+    int outputTokens = 0;
+    int thinkingTokens = 0;
+    qint64 createdAt = 0;
+};
+
+struct ConversationSummary {
+    QString conversationId;
+    QString accountId;
+    QString accountName;
+    QString title;
+    QString preview;
+    QString cwd;
+    int stepCount = 0;
+    qint64 updatedAt = 0;
+    QString model;
+};
+
+struct ConversationDetail {
+    QString conversationId;
+    QString accountId;
+    QString accountName;
+    QString title;
+    QString cwd;
+    QString model;
+    QString effort;
+    QString mode;
+    qint64 updatedAt = 0;
+    QVector<ChatTurn> turns;
+};

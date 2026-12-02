@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=CodeForge Antigravity (Qt)
+Comment=Multi-Account Antigravity Desktop Client in Qt6
+Exec=/home/pweis/.gemini/antigravity/scratch/codeforge-agy/run_qt.sh
+Icon=/home/pweis/.gemini/antigravity/scratch/codeforge-agy/qt_app/assets/antigravity.svg
+Path=/home/pweis/.gemini/antigravity/scratch/codeforge-agy
+Terminal=false
+Categories=Development;Utility;
+StartupNotify=true
+Keywords=antigravity;agy;ai;codeforge;terminal;

@@ -53,7 +53,7 @@ export function AccountModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-md rounded-xl border border-white/[0.1] bg-[#101218] p-5 shadow-2xl">
+      <div className="w-full max-w-md rounded-2xl border border-white/[0.08] bg-[#161618] p-5 shadow-2xl">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-sm font-semibold text-white">
             {modal.kind === 'add' && 'Neuen Account anlegen'}
@@ -83,15 +83,15 @@ export function AccountModal({
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                   placeholder="Account-Name"
-                  className="w-full rounded-lg border border-white/[0.1] bg-[#08090c] px-3 py-2 text-sm text-slate-100 focus:border-orange-500 focus:outline-none"
+                  className="w-full rounded-lg border border-white/[0.08] bg-[#111113] px-3 py-2 text-sm text-zinc-100 focus:border-[#3b82f6] focus:outline-none"
                 />
               </div>
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
                 <input
                   type="checkbox"
                   checked={startNow}
                   onChange={(e) => setStartNow(e.target.checked)}
-                  className="rounded border-slate-600 accent-orange-500"
+                  className="rounded border-zinc-600 accent-[#3b82f6]"
                 />
                 Direkt im Terminal starten, um Google-Login durchzufuehren
               </label>
@@ -142,7 +142,7 @@ export function AccountModal({
               className={`rounded-lg px-4 py-2 text-xs font-semibold text-white transition-colors disabled:opacity-50 ${
                 modal.kind === 'delete' || modal.kind === 'logout'
                   ? 'bg-red-600 hover:bg-red-500'
-                  : 'bg-orange-600 hover:bg-orange-500'
+                  : 'bg-[#3b82f6] hover:bg-[#2563eb]'
               }`}
             >
               {busy
