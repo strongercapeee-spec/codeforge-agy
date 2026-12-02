@@ -64,6 +64,7 @@ AppSettings CodeForgeBackend::loadSettings() const {
     s.notifyOnFinish = o.value("notifyOnFinish").toBool(true);
     s.selfTestEnabled = o.value("selfTestEnabled").toBool(true);
     s.browserEnabled = o.value("browserEnabled").toBool(true);
+    s.estTokensPerAccountM = qBound(1, o.value("estTokensPerAccountM").toInt(5), 100);
     s.extraArgs = o.value("extraArgs").toString();
     s.setupCompleted = o.value("setupCompleted").toBool(false);
     for (const auto &v : o.value("pinnedConversations").toArray()) {
@@ -91,6 +92,7 @@ void CodeForgeBackend::saveSettings(const AppSettings &s) const {
     o["notifyOnFinish"] = s.notifyOnFinish;
     o["selfTestEnabled"] = s.selfTestEnabled;
     o["browserEnabled"] = s.browserEnabled;
+    o["estTokensPerAccountM"] = s.estTokensPerAccountM;
     o["extraArgs"] = s.extraArgs;
     o["setupCompleted"] = s.setupCompleted;
     QJsonArray pins;

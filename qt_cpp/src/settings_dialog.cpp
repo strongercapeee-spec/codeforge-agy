@@ -389,7 +389,19 @@ QWidget *AntigravitySettingsDialog::buildModelsPage() {
     for (const auto &m : m_models) mCombo->addItem(m.label, m.id);
     mCombo->setCurrentIndex(qMax(0, mCombo->findData(m_form.defaultModel)));
     connect(mCombo, &QComboBox::currentIndexChanged, this, [this, mCombo]() { m_form.defaultModel = mCombo->currentData().toString(); });
-    qVl->addWidget(makeRow("Default Model", "Model selected for new conversations.", mCombo, false));
+    qVl->addWidget(makeRow("Default Model", "Model selected for new conversations.", mCombo));
+
+    auto *tokCombo = new QComboBox;
+    tokCombo->setStyleSheet("QComboBox { background: rgba(255,255,255,0.06); color: #e4e4e7; border: 1px solid rgba(255,255,255,0.09); border-radius: 12px; padding: 6px 14px; font-size: 12px; }");
+    for (const int mVal : {1, 3, 5, 10, 25, 50}) {
+        tokCombo->addItem(QString("%1M Token / 100% Account").arg(mVal), mVal);
+    }
+    tokCombo->setCurrentIndex(qMax(0, tokCombo->findData(m_form.estTokensPerAccountM)));
+    connect(tokCombo, &QComboBox::currentIndexChanged, this, [this, tokCombo]() {
+        m_form.estTokensPerAccountM = tokCombo->currentData().toInt();
+        rebuildUsageSummary();
+    });
+    qVl->addWidget(makeRow("Token-Schätzung pro Account", "Basis für „Noch insgesamt ca. XM Token“ (Google liefert nur %).", tokCombo, false));
     vl->addWidget(qCard);
     vl->addStretch();
     return wrapScroll(page);
@@ -448,7 +460,7 @@ void AntigravitySettingsDialog::rebuildUsageSummary() {
     pwl->setContentsMargins(0, 0, 0, 0);
     pwl->setSpacing(10);
     auto *totLbl = new QLabel(loggedInCount > 0
-        ? QString("%1% nutzbar (Ø %2%)").arg(sumEffective).arg(avgEff)
+        ? QString("Noch insgesamt %1 (%2%)").arg(formatApproxTokens(sumEffective, m_form.estTokensPerAccountM)).arg(sumEffective)
         : "Kein Login");
     totLbl->setStyleSheet("color: #f4f4f5; font-size: 13px; font-weight: 600; border: none;");
     pwl->addWidget(totLbl);
@@ -516,7 +528,7 @@ void AntigravitySettingsDialog::rebuildUsageSummary() {
         auto *rhl = new QHBoxLayout(rw);
         rhl->setContentsMargins(0, 0, 0, 0);
         rhl->setSpacing(8);
-        auto *pl = new QLabel(!acc.loggedIn ? "—" : (effPct < 0 ? "?" : QString::number(effPct) + "%"));
+        auto *pl = new QLabel(!acc.loggedIn ? "—" : (effPct < 0 ? "?" : QString("%1 (%2%)").arg(formatApproxTokens(effPct, m_form.estTokensPerAccountM)).arg(effPct)));
         pl->setStyleSheet(QString("color: %1; font-size: 12.5px; font-weight: 600; border: none;")
                               .arg(effPct == 0 ? "#fca5a5" : "#e4e4e7"));
         rhl->addWidget(pl);

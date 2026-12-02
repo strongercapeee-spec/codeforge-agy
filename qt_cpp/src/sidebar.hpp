@@ -16,7 +16,8 @@ public:
     void refresh(const QVector<AccountInfo> &accounts,
                  const QVector<ConversationSummary> &conversations,
                  const QStringList &pinnedIds,
-                 const QString &activeConvId = {});
+                 const QString &activeConvId = {},
+                 int tokensPer100M = 5);
 
 signals:
     void newConversationRequested();

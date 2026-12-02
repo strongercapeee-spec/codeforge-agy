@@ -279,7 +279,7 @@ void AntigravityMainWindow::reloadState() {
     if (m_activeIdx >= 0 && m_activeIdx < m_panes.size()) {
         if (auto *cp = qobject_cast<ChatPaneWidget *>(m_panes[m_activeIdx])) activeConvId = cp->conversationId;
     }
-    m_sidebar->refresh(m_accounts, convs, m_settings.pinnedConversations, activeConvId);
+    m_sidebar->refresh(m_accounts, convs, m_settings.pinnedConversations, activeConvId, m_settings.estTokensPerAccountM);
     if (m_poolPillBtn) {
         int loggedIn = 0;
         int active = 0;
@@ -294,8 +294,9 @@ void AntigravityMainWindow::reloadState() {
                 ++checked;
                 totalPct += eff;
                 if (eff > 0) ++active;
-                tipLines << QString("%1: %2% (5h: %3%)")
+                tipLines << QString("%1: %2 (%3% · 5h: %4%)")
                                 .arg(a.name)
+                                .arg(formatApproxTokens(eff, m_settings.estTokensPerAccountM))
                                 .arg(eff)
                                 .arg(a.weekly.fiveHourPercent >= 0 ? QString::number(a.weekly.fiveHourPercent) : "?");
             } else {
@@ -303,13 +304,13 @@ void AntigravityMainWindow::reloadState() {
             }
         }
         if (loggedIn == 0) {
-            m_poolPillBtn->setText("Pool: 0 Accs");
+            m_poolPillBtn->setText("Noch 0 Token");
         } else if (checked == 0) {
-            m_poolPillBtn->setText(QString("Pool: %1 Acc(s) prüfen").arg(loggedIn));
+            m_poolPillBtn->setText(QString("Token: %1 Acc(s) prüfen").arg(loggedIn));
         } else {
-            m_poolPillBtn->setText(QString("Pool: %1% (%2/%3)").arg(totalPct).arg(active).arg(loggedIn));
+            m_poolPillBtn->setText(QString("Noch insgesamt %1 (%2/%3)").arg(formatApproxTokens(totalPct, m_settings.estTokensPerAccountM)).arg(active).arg(loggedIn));
         }
-        m_poolPillBtn->setToolTip(tipLines.isEmpty() ? "Models & Usage öffnen" : ("Verfügbares Token-Quota:\n" + tipLines.join("\n")));
+        m_poolPillBtn->setToolTip(tipLines.isEmpty() ? "Models & Usage öffnen" : ("Verfügbare Token (Schätzung über alle Accounts):\n" + tipLines.join("\n")));
     }
     for (auto *w : m_panes) {
         if (auto *cp = qobject_cast<ChatPaneWidget *>(w)) {

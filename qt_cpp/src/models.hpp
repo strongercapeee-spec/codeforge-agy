@@ -43,6 +43,17 @@ inline int effectiveAccountQuota(const AccountInfo &acc) {
     return -1;
 }
 
+inline QString formatApproxTokens(int pctSum, int tokensPer100PctM = 5) {
+    const double totalTokens = (static_cast<double>(qMax(0, pctSum)) / 100.0) * (tokensPer100PctM * 1000000.0);
+    if (totalTokens >= 1000000.0) {
+        return QString("ca. %1M Token").arg(totalTokens / 1000000.0, 0, 'f', 1);
+    }
+    if (totalTokens >= 1000.0) {
+        return QString("ca. %1k Token").arg(qRound(totalTokens / 1000.0));
+    }
+    return QString("ca. %1 Token").arg(qRound(totalTokens));
+}
+
 struct AgyDiscovery {
     bool found = false;
     QString path;
@@ -75,6 +86,7 @@ struct AppSettings {
     bool notifyOnFinish = true;
     bool selfTestEnabled = true;
     bool browserEnabled = true;
+    int estTokensPerAccountM = 5;
     QString extraArgs;
     bool setupCompleted = false;
     QStringList pinnedConversations;

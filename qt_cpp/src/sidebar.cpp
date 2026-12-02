@@ -118,7 +118,8 @@ AntigravitySidebar::AntigravitySidebar(QWidget *parent) : QFrame(parent) {
 void AntigravitySidebar::refresh(const QVector<AccountInfo> &accounts,
                                  const QVector<ConversationSummary> &conversations,
                                  const QStringList &pinnedIds,
-                                 const QString &activeConvId) {
+                                 const QString &activeConvId,
+                                 int tokensPer100M) {
     if (m_poolSubLbl && m_poolBar) {
         int loggedIn = 0;
         int active = 0;
@@ -136,13 +137,13 @@ void AntigravitySidebar::refresh(const QVector<AccountInfo> &accounts,
         }
         const int avg = checked > 0 ? qRound(static_cast<double>(totalPct) / checked) : 0;
         if (loggedIn == 0) {
-            m_poolSubLbl->setText("Token-Pool: Kein Account");
+            m_poolSubLbl->setText("Noch 0 Token (Kein Account)");
             m_poolBar->setValue(0);
         } else if (checked == 0) {
-            m_poolSubLbl->setText(QString("Token-Pool: %1 Acc(s) · Klicken").arg(loggedIn));
+            m_poolSubLbl->setText(QString("Token-Pool: %1 Acc(s) · Prüfen").arg(loggedIn));
             m_poolBar->setValue(0);
         } else {
-            m_poolSubLbl->setText(QString("Token-Pool: %1% gesamt (%2/%3 aktiv)").arg(totalPct).arg(active).arg(loggedIn));
+            m_poolSubLbl->setText(QString("Noch insgesamt %1 (%2/%3)").arg(formatApproxTokens(totalPct, tokensPer100M)).arg(active).arg(loggedIn));
             m_poolBar->setValue(avg);
         }
     }
