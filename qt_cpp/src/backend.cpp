@@ -327,6 +327,8 @@ WeeklyLimitStatus CodeForgeBackend::loadWeeklyStatus(const QString &accountId) c
         st.items.append(item);
     }
     st.resetLabel = o.value("resetLabel").toString();
+    st.fiveHourPercent = o.value("fiveHourPercent").toInt(-1);
+    st.fiveHourReset = o.value("fiveHourReset").toString();
     const qint64 fetched = o.value("fetchedAt").toInteger(0);
     st.needsRefresh = (fetched == 0) || ((QDateTime::currentSecsSinceEpoch() - fetched) > 3600);
     return st;
@@ -361,16 +363,57 @@ WeeklyLimitStatus CodeForgeBackend::refreshWeeklyFor(const QString &accountId, c
     if (!disc.found) return loadWeeklyStatus(accountId);
     QProcess proc;
     proc.setProcessEnvironment(isolatedEnv(accountId));
-    proc.start(disc.path, {"usage"});
+    proc.start(disc.path, {"usage", "--json"});
     if (!proc.waitForFinished(10000)) {
         proc.kill();
         return loadWeeklyStatus(accountId);
     }
     const QString out = QString::fromUtf8(proc.readAllStandardOutput() + proc.readAllStandardError());
-    const auto items = parseWeeklyLines(out);
-    if (!items.isEmpty()) {
+
+    QVector<WeeklyLimitItem> items;
+    int fiveHourPct = -1;
+    QString fiveHourReset;
+
+    auto fmtIsoReset = [](const QString &iso) -> QString {
+        const QDateTime dt = QDateTime::fromString(iso, Qt::ISODate);
+        if (dt.isValid()) return dt.toLocalTime().toString("dd.MM. HH:mm");
+        return iso;
+    };
+
+    const auto doc = QJsonDocument::fromJson(out.toUtf8());
+    if (doc.isObject()) {
+        const auto groups = doc.object().value("command").toObject().value("data").toObject().value("groups").toArray();
+        for (const auto &gv : groups) {
+            const auto go = gv.toObject();
+            QString gName = go.value("name").toString();
+            if (gName.toLower().startsWith("gemini")) gName = "Gemini";
+            else if (gName.toLower().contains("claude") && gName.toLower().contains("gpt")) gName = "Claude/GPT";
+            for (const auto &bv : go.value("buckets").toArray()) {
+                const auto bo = bv.toObject();
+                const QString win = bo.value("window").toString();
+                const double frac = bo.value("remaining_fraction").toDouble(-1.0);
+                const int pct = frac >= 0.0 ? qBound(0, qRound(frac * 100.0), 100) : 0;
+                const QString rStr = fmtIsoReset(bo.value("reset_time").toString());
+                if (win == "5h") {
+                    if (fiveHourPct < 0 || pct < fiveHourPct) {
+                        fiveHourPct = pct;
+                        fiveHourReset = rStr;
+                    }
+                } else {
+                    items.append({gName, QString::number(pct) + "%", pct, rStr});
+                }
+            }
+        }
+    }
+    if (items.isEmpty()) {
+        items = parseWeeklyLines(out);
+    }
+
+    if (!items.isEmpty() || fiveHourPct >= 0) {
         WeeklyLimitStatus st;
         st.items = items;
+        st.fiveHourPercent = fiveHourPct;
+        st.fiveHourReset = fiveHourReset;
         QString firstReset;
         for (const auto &i : items) {
             if (!i.resetsAt.isEmpty()) { firstReset = i.resetsAt; break; }
@@ -393,6 +436,8 @@ WeeklyLimitStatus CodeForgeBackend::refreshWeeklyFor(const QString &accountId, c
         root["items"] = arr;
         root["fetchedAt"] = QDateTime::currentSecsSinceEpoch();
         root["resetLabel"] = st.resetLabel;
+        root["fiveHourPercent"] = st.fiveHourPercent;
+        root["fiveHourReset"] = st.fiveHourReset;
         const QString fname = (accountId == "-") ? "_main" : accountId;
         QFile f(m_weeklyCacheDir + "/" + fname);
         if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {

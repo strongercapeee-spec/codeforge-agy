@@ -404,48 +404,67 @@ void AntigravitySettingsDialog::rebuildUsageSummary() {
 
     int loggedInCount = 0;
     int activeGemini = 0;
-    int sumGemini = 0;
+    int sumEffective = 0;
+    int sumWeekly = 0;
+    int sum5h = 0;
+    int count5h = 0;
     int sumClaude = 0;
     int countClaude = 0;
-    QString nextReset;
+    QString nextWeeklyReset;
+    QString next5hReset;
 
     for (const auto &acc : m_accounts) {
         if (!acc.loggedIn) continue;
         ++loggedInCount;
+        const int eff = effectiveAccountQuota(acc);
+        if (eff >= 0) {
+            sumEffective += eff;
+            if (eff > 0) ++activeGemini;
+        }
+        if (acc.weekly.fiveHourPercent >= 0) {
+            sum5h += acc.weekly.fiveHourPercent;
+            ++count5h;
+            if (!acc.weekly.fiveHourReset.isEmpty() && (next5hReset.isEmpty() || acc.weekly.fiveHourReset < next5hReset)) {
+                next5hReset = acc.weekly.fiveHourReset;
+            }
+        }
         for (const auto &it : acc.weekly.items) {
             if (it.group == "Gemini") {
-                sumGemini += it.percent;
-                if (it.percent > 0) ++activeGemini;
+                sumWeekly += it.percent;
             } else if (it.group == "Claude/GPT") {
                 sumClaude += it.percent;
                 ++countClaude;
             }
-            if (!it.resetsAt.isEmpty() && (nextReset.isEmpty() || it.resetsAt < nextReset)) {
-                nextReset = it.resetsAt;
+            if (!it.resetsAt.isEmpty() && (nextWeeklyReset.isEmpty() || it.resetsAt < nextWeeklyReset)) {
+                nextWeeklyReset = it.resetsAt;
             }
         }
     }
 
-    const int avgGemini = loggedInCount > 0 ? qRound(static_cast<double>(sumGemini) / loggedInCount) : 0;
+    const int avgEff = loggedInCount > 0 ? qRound(static_cast<double>(sumEffective) / loggedInCount) : 0;
     auto *poolWrap = new QWidget;
     poolWrap->setStyleSheet("background: transparent; border: none;");
     auto *pwl = new QHBoxLayout(poolWrap);
     pwl->setContentsMargins(0, 0, 0, 0);
     pwl->setSpacing(10);
     auto *totLbl = new QLabel(loggedInCount > 0
-        ? QString("%1% gesamt (Ø %2%)").arg(sumGemini).arg(avgGemini)
+        ? QString("%1% nutzbar (Ø %2%)").arg(sumEffective).arg(avgEff)
         : "Kein Login");
     totLbl->setStyleSheet("color: #f4f4f5; font-size: 13px; font-weight: 600; border: none;");
     pwl->addWidget(totLbl);
-    pwl->addWidget(new CircularProgressRing(avgGemini, 24));
+    pwl->addWidget(new CircularProgressRing(avgEff, 24));
 
-    const QString poolSub = loggedInCount > 0
-        ? QString("%1/%2 Accounts aktiv · %3")
-              .arg(activeGemini)
-              .arg(loggedInCount)
-              .arg(nextReset.isEmpty() ? "Reset unbekannt (Prüfen klicken)" : ("Nächster Reset: " + nextReset))
-        : "Bitte mindestens einen Google-Account einloggen.";
-    m_usageSummaryLayout->addWidget(makeRow("Gesamt-Quota (Gemini Pool)", poolSub, poolWrap, countClaude > 0 || !m_accounts.isEmpty()));
+    QStringList poolParts;
+    if (loggedInCount > 0) {
+        poolParts << QString("%1/%2 Accounts aktiv").arg(activeGemini).arg(loggedInCount);
+        poolParts << QString("Weekly: %1%").arg(sumWeekly);
+        if (count5h > 0) poolParts << QString("5h-Limit: %1%").arg(sum5h);
+        if (!next5hReset.isEmpty()) poolParts << ("5h Reset: " + next5hReset);
+        if (!nextWeeklyReset.isEmpty()) poolParts << ("Weekly Reset: " + nextWeeklyReset);
+    } else {
+        poolParts << "Bitte mindestens einen Google-Account einloggen.";
+    }
+    m_usageSummaryLayout->addWidget(makeRow("Verfügbares Token-Budget (Alle Accounts)", poolParts.join(" · "), poolWrap, countClaude > 0 || !m_accounts.isEmpty()));
 
     if (countClaude > 0) {
         const int avgClaude = qRound(static_cast<double>(sumClaude) / countClaude);
@@ -475,25 +494,33 @@ void AntigravitySettingsDialog::rebuildUsageSummary() {
         QString desc;
         if (!acc.loggedIn) {
             desc = "Nicht eingeloggt";
-        } else if (gPct < 0) {
+        } else if (gPct < 0 && acc.weekly.fiveHourPercent < 0) {
             desc = acc.weekly.resetLabel.isEmpty() ? "Noch nicht geprüft" : acc.weekly.resetLabel;
         } else {
-            desc = (gPct == 0 ? "Leer (0%)" : QString("%1% übrig").arg(gPct));
-            if (!resetTxt.isEmpty()) desc += " · Reset: " + resetTxt;
-            else if (!acc.weekly.resetLabel.isEmpty()) desc += " · " + acc.weekly.resetLabel;
+            QStringList parts;
+            if (gPct >= 0) {
+                parts << (gPct == 0 ? "Weekly: 0% (Leer)" : QString("Weekly: %1%").arg(gPct));
+            }
+            if (acc.weekly.fiveHourPercent >= 0) {
+                parts << QString("5h: %1%").arg(acc.weekly.fiveHourPercent);
+            }
+            if (!acc.weekly.fiveHourReset.isEmpty()) parts << ("5h-Reset: " + acc.weekly.fiveHourReset);
+            if (!resetTxt.isEmpty()) parts << ("Weekly-Reset: " + resetTxt);
+            desc = parts.join(" · ");
         }
         if (!acc.email.isEmpty()) desc = acc.email + " · " + desc;
 
+        const int effPct = effectiveAccountQuota(acc);
         auto *rw = new QWidget;
         rw->setStyleSheet("background: transparent; border: none;");
         auto *rhl = new QHBoxLayout(rw);
         rhl->setContentsMargins(0, 0, 0, 0);
         rhl->setSpacing(8);
-        auto *pl = new QLabel(!acc.loggedIn ? "—" : (gPct < 0 ? "?" : QString::number(gPct) + "%"));
+        auto *pl = new QLabel(!acc.loggedIn ? "—" : (effPct < 0 ? "?" : QString::number(effPct) + "%"));
         pl->setStyleSheet(QString("color: %1; font-size: 12.5px; font-weight: 600; border: none;")
-                              .arg(gPct == 0 ? "#fca5a5" : "#e4e4e7"));
+                              .arg(effPct == 0 ? "#fca5a5" : "#e4e4e7"));
         rhl->addWidget(pl);
-        rhl->addWidget(new CircularProgressRing(qMax(0, gPct), 20));
+        rhl->addWidget(new CircularProgressRing(qMax(0, effPct), 20));
         m_usageSummaryLayout->addWidget(makeRow(acc.name, desc, rw, i < m_accounts.size() - 1));
     }
 }

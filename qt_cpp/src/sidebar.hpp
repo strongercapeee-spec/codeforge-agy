@@ -4,6 +4,8 @@
 #include "motion.hpp"
 #include <QFrame>
 #include <QHash>
+#include <QLabel>
+#include <QProgressBar>
 #include <QVBoxLayout>
 
 class AntigravitySidebar : public QFrame {
@@ -36,6 +38,9 @@ private:
     QWidget *makeConvRow(const ConversationSummary &conv, const QString &activeConvId, bool pinned, int indent);
 
     QVBoxLayout *m_bodyLayout;
+    QPushButton *m_poolBtn = nullptr;
+    QLabel *m_poolSubLbl = nullptr;
+    QProgressBar *m_poolBar = nullptr;
     QHash<QString, bool> m_expanded;
     QHash<QString, bool> m_showAll;
 };

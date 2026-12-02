@@ -14,6 +14,8 @@ struct WeeklyLimitItem {
 struct WeeklyLimitStatus {
     QVector<WeeklyLimitItem> items;
     QString resetLabel;
+    int fiveHourPercent = -1;
+    QString fiveHourReset;
     bool needsRefresh = true;
 };
 
@@ -27,6 +29,19 @@ struct AccountInfo {
     QString homePath;
     WeeklyLimitStatus weekly;
 };
+
+inline int effectiveAccountQuota(const AccountInfo &acc) {
+    if (!acc.loggedIn) return 0;
+    int weekly = -1;
+    for (const auto &it : acc.weekly.items) {
+        if (it.group == "Gemini") { weekly = it.percent; break; }
+    }
+    const int h5 = acc.weekly.fiveHourPercent;
+    if (weekly >= 0 && h5 >= 0) return qMin(weekly, h5);
+    if (weekly >= 0) return weekly;
+    if (h5 >= 0) return h5;
+    return -1;
+}
 
 struct AgyDiscovery {
     bool found = false;

@@ -191,6 +191,13 @@ AntigravityMainWindow::AntigravityMainWindow(CodeForgeBackend *backend, QWidget 
     addTb("file-code", "Open File in Code Viewer", [this]() { openCodeFile(); });
     addTb("globe", "Open Built-in Browser (/browser)", [this]() { openBrowserPane(); });
     tl->addStretch();
+    GlassButton::Style poolSt{0.05, 0.14, 0.08, 9, "3px 10px", "#d4d4d8", "#ffffff", 11, 500, true};
+    m_poolPillBtn = new GlassButton("Pool: —", poolSt);
+    m_poolPillBtn->setIcon(svgIcon("gauge", "#60a5fa", 12));
+    m_poolPillBtn->setIconSize(QSize(12, 12));
+    m_poolPillBtn->setToolTip("Gesamtes verfügbares Token-Quota über alle Accounts (Klick für Details)");
+    connect(m_poolPillBtn, &QPushButton::clicked, this, [this]() { openSettings("models"); });
+    tl->addWidget(m_poolPillBtn);
     addTb("gauge", "Models & Usage", [this]() { openSettings("models"); });
     addTb("more-vertical", "Settings (Ctrl+,)", [this]() { openSettings("general"); });
     cl->addWidget(toolbar);
@@ -273,6 +280,37 @@ void AntigravityMainWindow::reloadState() {
         if (auto *cp = qobject_cast<ChatPaneWidget *>(m_panes[m_activeIdx])) activeConvId = cp->conversationId;
     }
     m_sidebar->refresh(m_accounts, convs, m_settings.pinnedConversations, activeConvId);
+    if (m_poolPillBtn) {
+        int loggedIn = 0;
+        int active = 0;
+        int totalPct = 0;
+        int checked = 0;
+        QStringList tipLines;
+        for (const auto &a : m_accounts) {
+            if (!a.loggedIn) continue;
+            ++loggedIn;
+            const int eff = effectiveAccountQuota(a);
+            if (eff >= 0) {
+                ++checked;
+                totalPct += eff;
+                if (eff > 0) ++active;
+                tipLines << QString("%1: %2% (5h: %3%)")
+                                .arg(a.name)
+                                .arg(eff)
+                                .arg(a.weekly.fiveHourPercent >= 0 ? QString::number(a.weekly.fiveHourPercent) : "?");
+            } else {
+                tipLines << QString("%1: noch nicht geprüft").arg(a.name);
+            }
+        }
+        if (loggedIn == 0) {
+            m_poolPillBtn->setText("Pool: 0 Accs");
+        } else if (checked == 0) {
+            m_poolPillBtn->setText(QString("Pool: %1 Acc(s) prüfen").arg(loggedIn));
+        } else {
+            m_poolPillBtn->setText(QString("Pool: %1% (%2/%3)").arg(totalPct).arg(active).arg(loggedIn));
+        }
+        m_poolPillBtn->setToolTip(tipLines.isEmpty() ? "Models & Usage öffnen" : ("Verfügbares Token-Quota:\n" + tipLines.join("\n")));
+    }
     for (auto *w : m_panes) {
         if (auto *cp = qobject_cast<ChatPaneWidget *>(w)) {
             cp->syncControls(m_accounts, models, m_settings.username, m_settings.sendKey == "ctrl+enter");

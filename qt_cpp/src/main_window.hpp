@@ -46,5 +46,6 @@ private:
     QSplitter *m_splitter;
     QVector<QWidget *> m_panes;
     int m_activeIdx = 0;
+    class GlassButton *m_poolPillBtn = nullptr;
     class GlassToast *m_toast = nullptr;
 };

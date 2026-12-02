@@ -78,7 +78,35 @@ AntigravitySidebar::AntigravitySidebar(QWidget *parent) : QFrame(parent) {
     auto *footer = new QFrame;
     footer->setStyleSheet("background: #131316; border-top: 1px solid rgba(255,255,255,0.06);");
     auto *fl = new QVBoxLayout(footer);
-    fl->setContentsMargins(10, 6, 10, 6);
+    fl->setContentsMargins(10, 8, 10, 8);
+    fl->setSpacing(6);
+
+    auto *poolCard = new QPushButton;
+    poolCard->setCursor(Qt::PointingHandCursor);
+    poolCard->setStyleSheet(
+        "QPushButton { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 7px 10px; text-align: left; }"
+        "QPushButton:hover { background: rgba(59,130,246,0.12); border-color: rgba(59,130,246,0.30); }"
+    );
+    auto *pcl = new QVBoxLayout(poolCard);
+    pcl->setContentsMargins(0, 0, 0, 0);
+    pcl->setSpacing(4);
+    m_poolBtn = poolCard;
+    m_poolSubLbl = new QLabel("Token-Pool: prüfe...");
+    m_poolSubLbl->setStyleSheet("color: #e4e4e7; font-size: 11.5px; font-weight: 600; background: transparent; border: none;");
+    m_poolBar = new QProgressBar;
+    m_poolBar->setRange(0, 100);
+    m_poolBar->setValue(0);
+    m_poolBar->setTextVisible(false);
+    m_poolBar->setFixedHeight(4);
+    m_poolBar->setStyleSheet(
+        "QProgressBar { background: rgba(255,255,255,0.08); border: none; border-radius: 2px; }"
+        "QProgressBar::chunk { background: #3b82f6; border-radius: 2px; }"
+    );
+    pcl->addWidget(m_poolSubLbl);
+    pcl->addWidget(m_poolBar);
+    connect(poolCard, &QPushButton::clicked, this, &AntigravitySidebar::customizationsRequested);
+    fl->addWidget(poolCard);
+
     auto *setBtn = new GlassButton("  Settings", navSt);
     setBtn->setIcon(svgIcon("settings", "#71717a", 14));
     setBtn->setIconSize(QSize(14, 14));
@@ -91,6 +119,34 @@ void AntigravitySidebar::refresh(const QVector<AccountInfo> &accounts,
                                  const QVector<ConversationSummary> &conversations,
                                  const QStringList &pinnedIds,
                                  const QString &activeConvId) {
+    if (m_poolSubLbl && m_poolBar) {
+        int loggedIn = 0;
+        int active = 0;
+        int totalPct = 0;
+        int checked = 0;
+        for (const auto &a : accounts) {
+            if (!a.loggedIn) continue;
+            ++loggedIn;
+            const int eff = effectiveAccountQuota(a);
+            if (eff >= 0) {
+                ++checked;
+                totalPct += eff;
+                if (eff > 0) ++active;
+            }
+        }
+        const int avg = checked > 0 ? qRound(static_cast<double>(totalPct) / checked) : 0;
+        if (loggedIn == 0) {
+            m_poolSubLbl->setText("Token-Pool: Kein Account");
+            m_poolBar->setValue(0);
+        } else if (checked == 0) {
+            m_poolSubLbl->setText(QString("Token-Pool: %1 Acc(s) · Klicken").arg(loggedIn));
+            m_poolBar->setValue(0);
+        } else {
+            m_poolSubLbl->setText(QString("Token-Pool: %1% gesamt (%2/%3 aktiv)").arg(totalPct).arg(active).arg(loggedIn));
+            m_poolBar->setValue(avg);
+        }
+    }
+
     while (QLayoutItem *it = m_bodyLayout->takeAt(0)) {
         if (it->widget()) it->widget()->deleteLater();
         delete it;

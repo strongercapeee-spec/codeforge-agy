@@ -254,7 +254,11 @@ void ComposerCard::setAccounts(const QVector<AccountInfo> &accounts, const QStri
     m_accountId = currentId;
     QString lbl = "This Computer";
     for (const auto &a : accounts) {
-        if (a.id == currentId) { lbl = a.name; break; }
+        if (a.id == currentId) {
+            const int eff = effectiveAccountQuota(a);
+            lbl = eff >= 0 ? QString("%1 · %2%").arg(a.name).arg(eff) : a.name;
+            break;
+        }
     }
     m_accountBtn->setText(lbl);
 }
@@ -436,7 +440,12 @@ void ComposerCard::pickCwd() {
 void ComposerCard::showAccountMenu() {
     QVector<PopoverItem> items;
     for (const auto &acc : m_accounts) {
-        items.append({acc.name, [this, id = acc.id]() { setAccounts(m_accounts, id); emit accountChanged(id); }, acc.id == m_accountId, acc.email.isEmpty() ? (acc.isMain ? "Main" : "") : acc.email, "monitor", {}, false});
+        const int eff = effectiveAccountQuota(acc);
+        QString sub = acc.email.isEmpty() ? (acc.isMain ? "Main" : "") : acc.email;
+        if (acc.loggedIn && eff >= 0) {
+            sub = (sub.isEmpty() ? QString() : (sub + " · ")) + QString::number(eff) + "%";
+        }
+        items.append({acc.name, [this, id = acc.id]() { setAccounts(m_accounts, id); emit accountChanged(id); }, acc.id == m_accountId, sub, "monitor", {}, false});
     }
     auto *pop = new GlassPopover(items, "Account", 240, this);
     pop->popupAt(m_accountBtn, true);
