@@ -7,9 +7,11 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMetaObject>
 #include <QPointer>
 #include <QScrollArea>
 #include <QTimer>
+#include <thread>
 
 static QScrollArea *wrapScroll(QWidget *inner) {
     auto *sa = new QScrollArea;
@@ -205,6 +207,7 @@ void AntigravitySettingsDialog::showEvent(QShowEvent *e) {
 void AntigravitySettingsDialog::setAccounts(const QVector<AccountInfo> &accounts) {
     m_accounts = accounts;
     rebuildAccountsList();
+    rebuildUsageSummary();
 }
 
 void AntigravitySettingsDialog::selectSection(const QString &key) {
@@ -213,6 +216,15 @@ void AntigravitySettingsDialog::selectSection(const QString &key) {
         {"models", 3}, {"accounts", 4}, {"shortcuts", 5}, {"application", 6}
     };
     m_stack->setCurrentIndex(idxMap.value(key, 0));
+    if (key == "models") {
+        bool anyStale = false;
+        for (const auto &a : m_accounts) {
+            if (a.loggedIn && a.weekly.needsRefresh) { anyStale = true; break; }
+        }
+        if (anyStale && !m_usageChecking) {
+            QTimer::singleShot(80, this, &AntigravitySettingsDialog::checkAllAccountsUsage);
+        }
+    }
     for (auto it = m_navBtns.begin(); it != m_navBtns.end(); ++it) {
         const bool active = (it.key() == key);
         it.value()->setStyleSheet(QString(
@@ -343,12 +355,22 @@ QWidget *AntigravitySettingsDialog::buildModelsPage() {
     vl->setContentsMargins(40, 32, 40, 32);
     vl->setSpacing(20);
 
+    auto *top = new QHBoxLayout;
+    auto *titleBox = new QVBoxLayout;
+    titleBox->setSpacing(4);
     auto *t = new QLabel("Models & Usage");
     t->setStyleSheet("color: #ffffff; font-size: 20px; font-weight: 600;");
-    auto *sub = new QLabel("Manage your model quota, defaults, and AI credits.");
+    auto *sub = new QLabel("Gesamt-Quota über alle Accounts, Reset-Zeiten und Standardmodell.");
     sub->setStyleSheet("color: #71717a; font-size: 12.5px;");
-    vl->addWidget(t);
-    vl->addWidget(sub);
+    titleBox->addWidget(t);
+    titleBox->addWidget(sub);
+    top->addLayout(titleBox);
+    top->addStretch();
+
+    m_usageCheckBtn = makeGlassPill("Alle Accounts prüfen");
+    connect(m_usageCheckBtn, &QPushButton::clicked, this, &AntigravitySettingsDialog::checkAllAccountsUsage);
+    top->addWidget(m_usageCheckBtn);
+    vl->addLayout(top);
 
     auto [credCard, credVl] = makeCardGroup();
     auto *overSw = new ToggleSwitch(m_form.aiCreditOverages);
@@ -356,24 +378,12 @@ QWidget *AntigravitySettingsDialog::buildModelsPage() {
     credVl->addWidget(makeRow("Enable AI credit overages", "Use AI credits once model quota is exhausted.", overSw, false));
     vl->addWidget(credCard);
 
-    auto [qCard, qVl] = makeCardGroup();
-    int geminiPct = 100;
-    for (const auto &acc : m_accounts) {
-        for (const auto &it : acc.weekly.items) {
-            if (it.group == "Gemini") geminiPct = it.percent;
-        }
-    }
-    auto *ringWrap = new QWidget;
-    ringWrap->setStyleSheet("background: transparent; border: none;");
-    auto *rwl = new QHBoxLayout(ringWrap);
-    rwl->setContentsMargins(0, 0, 0, 0);
-    rwl->setSpacing(10);
-    auto *pctLbl = new QLabel(QString::number(geminiPct) + "%");
-    pctLbl->setStyleSheet("color: #f4f4f5; font-size: 13px; font-weight: 500; border: none;");
-    rwl->addWidget(pctLbl);
-    rwl->addWidget(new CircularProgressRing(geminiPct, 24));
-    qVl->addWidget(makeRow("Weekly Limit Remaining", "Remaining weekly quota across Gemini models.", ringWrap));
+    auto [sumCard, sumVl] = makeCardGroup();
+    m_usageSummaryLayout = sumVl;
+    rebuildUsageSummary();
+    vl->addWidget(sumCard);
 
+    auto [qCard, qVl] = makeCardGroup();
     auto *mCombo = new QComboBox;
     mCombo->setStyleSheet("QComboBox { background: rgba(255,255,255,0.06); color: #e4e4e7; border: 1px solid rgba(255,255,255,0.09); border-radius: 12px; padding: 6px 14px; font-size: 12px; }");
     for (const auto &m : m_models) mCombo->addItem(m.label, m.id);
@@ -383,6 +393,142 @@ QWidget *AntigravitySettingsDialog::buildModelsPage() {
     vl->addWidget(qCard);
     vl->addStretch();
     return wrapScroll(page);
+}
+
+void AntigravitySettingsDialog::rebuildUsageSummary() {
+    if (!m_usageSummaryLayout) return;
+    while (QLayoutItem *it = m_usageSummaryLayout->takeAt(0)) {
+        if (it->widget()) it->widget()->deleteLater();
+        delete it;
+    }
+
+    int loggedInCount = 0;
+    int activeGemini = 0;
+    int sumGemini = 0;
+    int sumClaude = 0;
+    int countClaude = 0;
+    QString nextReset;
+
+    for (const auto &acc : m_accounts) {
+        if (!acc.loggedIn) continue;
+        ++loggedInCount;
+        for (const auto &it : acc.weekly.items) {
+            if (it.group == "Gemini") {
+                sumGemini += it.percent;
+                if (it.percent > 0) ++activeGemini;
+            } else if (it.group == "Claude/GPT") {
+                sumClaude += it.percent;
+                ++countClaude;
+            }
+            if (!it.resetsAt.isEmpty() && (nextReset.isEmpty() || it.resetsAt < nextReset)) {
+                nextReset = it.resetsAt;
+            }
+        }
+    }
+
+    const int avgGemini = loggedInCount > 0 ? qRound(static_cast<double>(sumGemini) / loggedInCount) : 0;
+    auto *poolWrap = new QWidget;
+    poolWrap->setStyleSheet("background: transparent; border: none;");
+    auto *pwl = new QHBoxLayout(poolWrap);
+    pwl->setContentsMargins(0, 0, 0, 0);
+    pwl->setSpacing(10);
+    auto *totLbl = new QLabel(loggedInCount > 0
+        ? QString("%1% gesamt (Ø %2%)").arg(sumGemini).arg(avgGemini)
+        : "Kein Login");
+    totLbl->setStyleSheet("color: #f4f4f5; font-size: 13px; font-weight: 600; border: none;");
+    pwl->addWidget(totLbl);
+    pwl->addWidget(new CircularProgressRing(avgGemini, 24));
+
+    const QString poolSub = loggedInCount > 0
+        ? QString("%1/%2 Accounts aktiv · %3")
+              .arg(activeGemini)
+              .arg(loggedInCount)
+              .arg(nextReset.isEmpty() ? "Reset unbekannt (Prüfen klicken)" : ("Nächster Reset: " + nextReset))
+        : "Bitte mindestens einen Google-Account einloggen.";
+    m_usageSummaryLayout->addWidget(makeRow("Gesamt-Quota (Gemini Pool)", poolSub, poolWrap, countClaude > 0 || !m_accounts.isEmpty()));
+
+    if (countClaude > 0) {
+        const int avgClaude = qRound(static_cast<double>(sumClaude) / countClaude);
+        auto *cw = new QWidget;
+        cw->setStyleSheet("background: transparent; border: none;");
+        auto *cwl = new QHBoxLayout(cw);
+        cwl->setContentsMargins(0, 0, 0, 0);
+        cwl->setSpacing(10);
+        auto *clbl = new QLabel(QString("%1% gesamt (Ø %2%)").arg(sumClaude).arg(avgClaude));
+        clbl->setStyleSheet("color: #f4f4f5; font-size: 13px; font-weight: 600; border: none;");
+        cwl->addWidget(clbl);
+        cwl->addWidget(new CircularProgressRing(avgClaude, 24));
+        m_usageSummaryLayout->addWidget(makeRow("Gesamt-Quota (Claude / GPT)", QString("Über %1 Account(s) summiert").arg(countClaude), cw, !m_accounts.isEmpty()));
+    }
+
+    for (int i = 0; i < m_accounts.size(); ++i) {
+        const auto &acc = m_accounts[i];
+        int gPct = -1;
+        QString resetTxt;
+        for (const auto &it : acc.weekly.items) {
+            if (it.group == "Gemini") {
+                gPct = it.percent;
+                resetTxt = it.resetsAt;
+                break;
+            }
+        }
+        QString desc;
+        if (!acc.loggedIn) {
+            desc = "Nicht eingeloggt";
+        } else if (gPct < 0) {
+            desc = acc.weekly.resetLabel.isEmpty() ? "Noch nicht geprüft" : acc.weekly.resetLabel;
+        } else {
+            desc = (gPct == 0 ? "Leer (0%)" : QString("%1% übrig").arg(gPct));
+            if (!resetTxt.isEmpty()) desc += " · Reset: " + resetTxt;
+            else if (!acc.weekly.resetLabel.isEmpty()) desc += " · " + acc.weekly.resetLabel;
+        }
+        if (!acc.email.isEmpty()) desc = acc.email + " · " + desc;
+
+        auto *rw = new QWidget;
+        rw->setStyleSheet("background: transparent; border: none;");
+        auto *rhl = new QHBoxLayout(rw);
+        rhl->setContentsMargins(0, 0, 0, 0);
+        rhl->setSpacing(8);
+        auto *pl = new QLabel(!acc.loggedIn ? "—" : (gPct < 0 ? "?" : QString::number(gPct) + "%"));
+        pl->setStyleSheet(QString("color: %1; font-size: 12.5px; font-weight: 600; border: none;")
+                              .arg(gPct == 0 ? "#fca5a5" : "#e4e4e7"));
+        rhl->addWidget(pl);
+        rhl->addWidget(new CircularProgressRing(qMax(0, gPct), 20));
+        m_usageSummaryLayout->addWidget(makeRow(acc.name, desc, rw, i < m_accounts.size() - 1));
+    }
+}
+
+void AntigravitySettingsDialog::checkAllAccountsUsage() {
+    if (m_usageChecking) return;
+    m_usageChecking = true;
+    if (m_usageCheckBtn) {
+        m_usageCheckBtn->setEnabled(false);
+        m_usageCheckBtn->setText("Prüfe Accounts...");
+    }
+
+    QPointer<AntigravitySettingsDialog> self(this);
+    CodeForgeBackend *backend = m_backend;
+    AppSettings form = m_form;
+    QVector<AccountInfo> accs = m_accounts;
+
+    std::thread([self, backend, form, accs]() {
+        for (const auto &acc : accs) {
+            if (!acc.loggedIn) continue;
+            backend->refreshWeeklyFor(acc.id, form);
+        }
+        if (!self) return;
+        QMetaObject::invokeMethod(self, [self, backend]() {
+            if (!self) return;
+            self->m_usageChecking = false;
+            if (self->m_usageCheckBtn) {
+                self->m_usageCheckBtn->setEnabled(true);
+                self->m_usageCheckBtn->setText("Alle Accounts prüfen");
+            }
+            self->setAccounts(backend->listAccounts());
+            emit self->accountsChanged();
+            if (self->m_toast) self->m_toast->showMessage("Alle Accounts geprüft & zusammengerechnet");
+        }, Qt::QueuedConnection);
+    }).detach();
 }
 
 QWidget *AntigravitySettingsDialog::buildAccountsPage() {

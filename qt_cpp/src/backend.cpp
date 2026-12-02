@@ -323,6 +323,7 @@ WeeklyLimitStatus CodeForgeBackend::loadWeeklyStatus(const QString &accountId) c
         item.group = io.value("group").toString();
         item.remaining = io.value("remaining").toString("0%");
         item.percent = io.value("percent").toInt(0);
+        item.resetsAt = io.value("resetsAt").toString();
         st.items.append(item);
     }
     st.resetLabel = o.value("resetLabel").toString();
@@ -347,9 +348,10 @@ QVector<WeeklyLimitItem> CodeForgeBackend::parseWeeklyLines(const QString &raw) 
         QString num = rem;
         num.remove('%').replace(',', '.');
         const int pct = qBound(0, qRound(num.toDouble()), 100);
+        const QString tail = line.mid(idx + m.capturedEnd()).trimmed();
         if (grp.toLower().startsWith("gemini")) grp = "Gemini";
         else if (grp.toLower().contains("claude") && grp.toLower().contains("gpt")) grp = "Claude/GPT";
-        out.append({grp, rem, pct});
+        out.append({grp, rem, pct, tail});
     }
     return out;
 }
@@ -369,7 +371,13 @@ WeeklyLimitStatus CodeForgeBackend::refreshWeeklyFor(const QString &accountId, c
     if (!items.isEmpty()) {
         WeeklyLimitStatus st;
         st.items = items;
-        st.resetLabel = "Updated " + QDateTime::currentDateTime().toString("HH:mm");
+        QString firstReset;
+        for (const auto &i : items) {
+            if (!i.resetsAt.isEmpty()) { firstReset = i.resetsAt; break; }
+        }
+        st.resetLabel = firstReset.isEmpty()
+            ? ("Updated " + QDateTime::currentDateTime().toString("HH:mm"))
+            : ("Reset: " + firstReset);
         st.needsRefresh = false;
 
         QJsonArray arr;
@@ -378,6 +386,7 @@ WeeklyLimitStatus CodeForgeBackend::refreshWeeklyFor(const QString &accountId, c
             io["group"] = i.group;
             io["remaining"] = i.remaining;
             io["percent"] = i.percent;
+            io["resetsAt"] = i.resetsAt;
             arr.append(io);
         }
         QJsonObject root;

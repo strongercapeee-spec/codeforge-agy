@@ -353,6 +353,7 @@ void AntigravityMainWindow::newChatPane(const QString &accountId, bool replaceEm
         if (cmd == "/new") newChatPane();
         else if (cmd == "/settings") openSettings("general");
         else if (cmd == "/usage") openSettings("models");
+        else if (cmd == "/accounts") openSettings("accounts");
         else if (cmd == "/selftest") runSelfCheck(false);
         else if (cmd == "/browser" || cmd.startsWith("/browser ")) {
             openBrowserPane(cmd.mid(8).trimmed());

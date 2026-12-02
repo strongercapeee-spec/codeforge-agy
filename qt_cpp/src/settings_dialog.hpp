@@ -40,6 +40,8 @@ private:
     QWidget *buildShortcutsPage();
     QWidget *buildApplicationPage();
     void rebuildAccountsList();
+    void rebuildUsageSummary();
+    void checkAllAccountsUsage();
 
     AppSettings m_form;
     AgyDiscovery m_agy;
@@ -50,5 +52,8 @@ private:
     QHash<QString, QPushButton *> m_navBtns;
     QHash<QString, QPushButton *> m_layoutCards;
     QVBoxLayout *m_accountsListLayout = nullptr;
+    QVBoxLayout *m_usageSummaryLayout = nullptr;
+    QPushButton *m_usageCheckBtn = nullptr;
+    bool m_usageChecking = false;
     GlassToast *m_toast = nullptr;
 };

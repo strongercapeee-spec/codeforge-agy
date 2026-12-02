@@ -8,6 +8,7 @@ struct WeeklyLimitItem {
     QString group;
     QString remaining;
     int percent = 0;
+    QString resetsAt;
 };
 
 struct WeeklyLimitStatus {

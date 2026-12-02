@@ -320,10 +320,79 @@ void ChatPaneWidget::renderTurns() {
         }
 
         if (!t.error.isEmpty()) {
-            auto *err = new QLabel(t.error);
-            err->setWordWrap(true);
-            err->setStyleSheet("background: rgba(239,68,68,0.10); color: #fca5a5; border: 1px solid rgba(239,68,68,0.30); border-radius: 12px; padding: 9px 13px; font-size: 12px;");
-            m_transcriptLayout->addWidget(err);
+            auto *errBox = new QFrame;
+            errBox->setStyleSheet(
+                "QFrame { background: rgba(239,68,68,0.10); border: 1px solid rgba(239,68,68,0.32); border-radius: 12px; }"
+            );
+            auto *ebl = new QVBoxLayout(errBox);
+            ebl->setContentsMargins(13, 10, 13, 10);
+            ebl->setSpacing(6);
+
+            const QString lowErr = t.error.toLower();
+            const bool isEligibility = lowErr.contains("eligibility") || lowErr.contains("verify your account") || lowErr.contains("not eligible");
+            if (isEligibility) {
+                auto *hdr = new QLabel("Account-Verifizierung erforderlich (Eligibility-Check)");
+                hdr->setStyleSheet("color: #fecaca; font-size: 12.5px; font-weight: 600; border: none; background: transparent;");
+                auto *hint = new QLabel("Hinweis: Der continue?plt=-Link von Google läuft im Browser oft mit Fehler 400 ab. Bitte Account neu einloggen oder anderen Account wählen.");
+                hint->setWordWrap(true);
+                hint->setStyleSheet("color: #fca5a5; font-size: 11.5px; border: none; background: transparent;");
+                ebl->addWidget(hdr);
+                ebl->addWidget(hint);
+            }
+
+            auto *errText = new QTextBrowser;
+            errText->setOpenExternalLinks(true);
+            errText->setFrameShape(QFrame::NoFrame);
+            errText->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+            errText->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+            errText->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+            errText->setStyleSheet("QTextBrowser { background: transparent; color: #fca5a5; font-size: 12px; border: none; }");
+            errText->setPlainText(t.error);
+            errText->document()->setTextWidth(636);
+            errText->setFixedHeight(qMax(24, qRound(errText->document()->size().height()) + 6));
+            ebl->addWidget(errText);
+
+            if (isEligibility) {
+                auto *btnRow = new QHBoxLayout;
+                btnRow->setContentsMargins(0, 2, 0, 0);
+                btnRow->setSpacing(8);
+                auto *switchBtn = new QPushButton("Anderen Account wählen");
+                switchBtn->setCursor(Qt::PointingHandCursor);
+                switchBtn->setStyleSheet(
+                    "QPushButton { background: rgba(255,255,255,0.10); color: #ffffff; border: 1px solid rgba(255,255,255,0.18); "
+                    "border-radius: 10px; padding: 4px 12px; font-size: 11.5px; font-weight: 500; }"
+                    "QPushButton:hover { background: rgba(255,255,255,0.18); }"
+                );
+                connect(switchBtn, &QPushButton::clicked, this, [this]() {
+                    const auto accs = m_backend->listAccounts();
+                    for (const auto &cand : accs) {
+                        if (cand.id != accountId && cand.loggedIn) {
+                            accountId = cand.id;
+                            accountName = cand.name;
+                            agyConversationId.clear();
+                            emit accountChanged(paneId, cand.id);
+                            emit statusToastRequested("Gewechselt zu " + cand.name, false);
+                            return;
+                        }
+                    }
+                    emit slashActionRequested(paneId, "/accounts");
+                });
+                auto *accBtn = new QPushButton("Accounts öffnen");
+                accBtn->setCursor(Qt::PointingHandCursor);
+                accBtn->setStyleSheet(
+                    "QPushButton { background: rgba(59,130,246,0.22); color: #bfdbfe; border: 1px solid rgba(59,130,246,0.40); "
+                    "border-radius: 10px; padding: 4px 12px; font-size: 11.5px; font-weight: 500; }"
+                    "QPushButton:hover { background: rgba(59,130,246,0.35); color: #ffffff; }"
+                );
+                connect(accBtn, &QPushButton::clicked, this, [this]() {
+                    emit slashActionRequested(paneId, "/accounts");
+                });
+                btnRow->addWidget(switchBtn);
+                btnRow->addWidget(accBtn);
+                btnRow->addStretch();
+                ebl->addLayout(btnRow);
+            }
+            m_transcriptLayout->addWidget(errBox);
         }
 
         if (t.status == "running") {
@@ -529,7 +598,8 @@ void ChatPaneWidget::onProcFinished(int exitCode, QProcess::ExitStatus) {
         const QString errLow = (turn.error + " " + stderrTxt + " " + (turn.response.length() < 400 ? turn.response : QString{})).toLower();
         const bool isQuotaErr = !m_aborted &&
             (errLow.contains("quota") || errLow.contains("rate limit") || errLow.contains("limit reached") ||
-             errLow.contains("429") || errLow.contains("resource_exhausted") || errLow.contains("exhausted"));
+             errLow.contains("429") || errLow.contains("resource_exhausted") || errLow.contains("exhausted") ||
+             errLow.contains("eligibility") || errLow.contains("verify your account") || errLow.contains("not eligible"));
         if (isQuotaErr && m_lastSettings.autoFailover) {
             const bool isClaude = model.toLower().contains("claude");
             const QString targetGroup = isClaude ? "Claude/GPT" : "Gemini";
@@ -547,6 +617,7 @@ void ChatPaneWidget::onProcFinished(int exitCode, QProcess::ExitStatus) {
                     accountName = cand.name;
                     agyConversationId.clear();
                     emit accountChanged(paneId, cand.id);
+                    emit statusToastRequested("Auto-Failover → " + cand.name, false);
                     startPrompt(retryPrompt, m_lastSettings);
                     return;
                 }
