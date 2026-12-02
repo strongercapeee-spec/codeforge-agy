@@ -54,6 +54,16 @@ inline QString formatApproxTokens(int pctSum, int tokensPer100PctM = 5) {
     return QString("ca. %1 Token").arg(qRound(totalTokens));
 }
 
+inline QString formatApproxAgentLines(int pctSum, int tokensPer100PctM = 5) {
+    // Realistic coding-agent overhead (~1,500 tokens per final code line due to repeated context, tool calls & thinking)
+    const double totalTokens = (static_cast<double>(qMax(0, pctSum)) / 100.0) * (tokensPer100PctM * 1000000.0);
+    const double lines = totalTokens / 1500.0;
+    if (lines >= 1000.0) {
+        return QString("~%1k Agent-Zeilen").arg(lines / 1000.0, 0, 'f', 1);
+    }
+    return QString("~%1 Agent-Zeilen").arg(qRound(lines));
+}
+
 struct AgyDiscovery {
     bool found = false;
     QString path;

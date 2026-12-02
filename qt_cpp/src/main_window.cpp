@@ -294,9 +294,10 @@ void AntigravityMainWindow::reloadState() {
                 ++checked;
                 totalPct += eff;
                 if (eff > 0) ++active;
-                tipLines << QString("%1: %2 (%3% · 5h: %4%)")
+                tipLines << QString("%1: %2 (%3 · %4% · 5h: %5%)")
                                 .arg(a.name)
                                 .arg(formatApproxTokens(eff, m_settings.estTokensPerAccountM))
+                                .arg(formatApproxAgentLines(eff, m_settings.estTokensPerAccountM))
                                 .arg(eff)
                                 .arg(a.weekly.fiveHourPercent >= 0 ? QString::number(a.weekly.fiveHourPercent) : "?");
             } else {
@@ -308,9 +309,15 @@ void AntigravityMainWindow::reloadState() {
         } else if (checked == 0) {
             m_poolPillBtn->setText(QString("Token: %1 Acc(s) prüfen").arg(loggedIn));
         } else {
-            m_poolPillBtn->setText(QString("Noch insgesamt %1 (%2/%3)").arg(formatApproxTokens(totalPct, m_settings.estTokensPerAccountM)).arg(active).arg(loggedIn));
+            m_poolPillBtn->setText(QString("Noch %1 (%2 · %3/%4)")
+                                       .arg(formatApproxTokens(totalPct, m_settings.estTokensPerAccountM))
+                                       .arg(formatApproxAgentLines(totalPct, m_settings.estTokensPerAccountM))
+                                       .arg(active)
+                                       .arg(loggedIn));
         }
-        m_poolPillBtn->setToolTip(tipLines.isEmpty() ? "Models & Usage öffnen" : ("Verfügbare Token (Schätzung über alle Accounts):\n" + tipLines.join("\n")));
+        m_poolPillBtn->setToolTip(tipLines.isEmpty()
+            ? "Models & Usage öffnen"
+            : ("Verfügbar inkl. Coding-Agent-Kontext (~1.5k Token/Zeile):\n" + tipLines.join("\n")));
     }
     for (auto *w : m_panes) {
         if (auto *cp = qobject_cast<ChatPaneWidget *>(w)) {

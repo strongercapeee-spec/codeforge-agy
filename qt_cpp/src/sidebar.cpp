@@ -143,7 +143,11 @@ void AntigravitySidebar::refresh(const QVector<AccountInfo> &accounts,
             m_poolSubLbl->setText(QString("Token-Pool: %1 Acc(s) · Prüfen").arg(loggedIn));
             m_poolBar->setValue(0);
         } else {
-            m_poolSubLbl->setText(QString("Noch insgesamt %1 (%2/%3)").arg(formatApproxTokens(totalPct, tokensPer100M)).arg(active).arg(loggedIn));
+            m_poolSubLbl->setText(QString("Noch %1 · %2 (%3/%4)")
+                                      .arg(formatApproxTokens(totalPct, tokensPer100M))
+                                      .arg(formatApproxAgentLines(totalPct, tokensPer100M))
+                                      .arg(active)
+                                      .arg(loggedIn));
             m_poolBar->setValue(avg);
         }
     }
