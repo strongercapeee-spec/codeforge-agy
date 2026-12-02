@@ -72,22 +72,26 @@ public:
         btnRow->addStretch();
         vl->addLayout(btnRow);
 
+        auto *codeLbl = new QLabel("Authorization Code aus dem Browser hier eingeben:");
+        codeLbl->setStyleSheet("color: #e4e4e7; font-size: 12px; font-weight: 500; background: transparent;");
+        vl->addWidget(codeLbl);
+
         auto *codeRow = new QHBoxLayout;
         codeRow->setSpacing(8);
         m_codeEdit = new QLineEdit;
-        m_codeEdit->setPlaceholderText("Paste authorization code here (if prompted)...");
+        m_codeEdit->setPlaceholderText("Code aus dem Browser hier einfuegen...");
         m_codeEdit->setStyleSheet(
-            "QLineEdit { background: #1c1c22; color: #f4f4f5; border: 1px solid rgba(255,255,255,0.09); border-radius: 10px; padding: 7px 10px; font-size: 12px; }"
-            "QLineEdit:focus { border-color: #3b82f6; }"
+            "QLineEdit { background: #1c1c22; color: #f4f4f5; border: 1px solid rgba(59,130,246,0.45); border-radius: 10px; padding: 8px 12px; font-size: 12.5px; }"
+            "QLineEdit:focus { border-color: #3b82f6; background: rgba(59,130,246,0.08); }"
         );
         connect(m_codeEdit, &QLineEdit::returnPressed, this, &AccountLoginDialog::sendCode);
         codeRow->addWidget(m_codeEdit, 1);
 
-        auto *sendCodeBtn = new QPushButton("Submit");
+        auto *sendCodeBtn = new QPushButton("Anmelden");
         sendCodeBtn->setCursor(Qt::PointingHandCursor);
         sendCodeBtn->setStyleSheet(
-            "QPushButton { background: #232329; color: #e4e4e7; border: 1px solid rgba(255,255,255,0.09); border-radius: 10px; padding: 7px 14px; font-size: 12px; }"
-            "QPushButton:hover { background: #2c2c34; }"
+            "QPushButton { background: #3b82f6; color: #ffffff; border: none; border-radius: 10px; padding: 8px 16px; font-size: 12px; font-weight: 600; }"
+            "QPushButton:hover { background: #2563eb; }"
         );
         connect(sendCodeBtn, &QPushButton::clicked, this, &AccountLoginDialog::sendCode);
         codeRow->addWidget(sendCodeBtn);
@@ -182,8 +186,9 @@ private:
                 m_loginUrl = url;
                 m_openBtn->setEnabled(true);
                 m_copyBtn->setEnabled(true);
-                m_statusLbl->setText("Browser opened for Google Sign-In. Complete login in your browser (or paste code below if requested).");
+                m_statusLbl->setText("Browser geoeffnet! Bitte Google-Login abschliessen und den Code aus dem Browser unten einfuegen.");
                 QDesktopServices::openUrl(QUrl(m_loginUrl));
+                m_codeEdit->setFocus();
             }
         }
     }

@@ -104,9 +104,14 @@ ChatPaneWidget::ChatPaneWidget(CodeForgeBackend *backend,
     wl->addWidget(m_greetingLbl);
     wl->addStretch(2);
 
+    auto *wcWrap = new QHBoxLayout;
+    wcWrap->setContentsMargins(0, 0, 0, 0);
+    wcWrap->addStretch(1);
     m_welcomeComposer = new ComposerCard;
     wireComposer(m_welcomeComposer);
-    wl->addWidget(m_welcomeComposer, 0, Qt::AlignHCenter);
+    wcWrap->addWidget(m_welcomeComposer, 10);
+    wcWrap->addStretch(1);
+    wl->addLayout(wcWrap);
     m_stack->addWidget(welcome);
 
     // Chat page
@@ -164,7 +169,8 @@ ChatPaneWidget::ChatPaneWidget(CodeForgeBackend *backend,
 
     m_transcriptCol = new QWidget;
     m_transcriptCol->setMaximumWidth(720);
-    m_transcriptCol->setMinimumWidth(460);
+    m_transcriptCol->setMinimumWidth(240);
+    m_transcriptCol->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     m_transcriptLayout = new QVBoxLayout(m_transcriptCol);
     m_transcriptLayout->setContentsMargins(0, 0, 0, 0);
     m_transcriptLayout->setSpacing(16);
@@ -178,11 +184,11 @@ ChatPaneWidget::ChatPaneWidget(CodeForgeBackend *backend,
     dock->setStyleSheet("background: #0b0b0d;");
     auto *dl = new QHBoxLayout(dock);
     dl->setContentsMargins(16, 4, 16, 16);
-    dl->addStretch();
+    dl->addStretch(1);
     m_chatComposer = new ComposerCard;
     wireComposer(m_chatComposer);
-    dl->addWidget(m_chatComposer, 0, Qt::AlignHCenter);
-    dl->addStretch();
+    dl->addWidget(m_chatComposer, 10);
+    dl->addStretch(1);
     cl->addWidget(dock);
     m_stack->addWidget(chatPage);
 

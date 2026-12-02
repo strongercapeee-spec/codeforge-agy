@@ -79,8 +79,9 @@ static GlassButton *makePill(const QString &text, const QString &icon = {}, cons
 }
 
 ComposerCard::ComposerCard(QWidget *parent) : QFrame(parent) {
-    setMinimumWidth(560);
+    setMinimumWidth(280);
     setMaximumWidth(660);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     setObjectName("ComposerOuter");
     setStyleSheet(
         "#ComposerOuter {"

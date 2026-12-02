@@ -15,6 +15,7 @@
 #include <QLineEdit>
 #include <QPropertyAnimation>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QStackedWidget>
 #include <QVBoxLayout>
 #include <functional>
@@ -28,7 +29,8 @@ public:
         : QDialog(parent), m_form(settings), m_backend(backend), m_onAddAccount(std::move(onAddAccount)) {
         setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint);
         setAttribute(Qt::WA_TranslucentBackground);
-        setFixedSize(560, 440);
+        setMinimumSize(540, 470);
+        resize(580, 490);
 
         auto *outer = new QVBoxLayout(this);
         outer->setContentsMargins(16, 16, 16, 16);
@@ -174,9 +176,22 @@ private:
 
         auto *card = new QFrame;
         card->setStyleSheet("QFrame { background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; }");
-        m_accListLayout = new QVBoxLayout(card);
-        m_accListLayout->setContentsMargins(14, 12, 14, 12);
-        m_accListLayout->setSpacing(8);
+        auto *cardVl = new QVBoxLayout(card);
+        cardVl->setContentsMargins(6, 6, 6, 6);
+
+        auto *sa = new QScrollArea;
+        sa->setWidgetResizable(true);
+        sa->setFrameShape(QFrame::NoFrame);
+        sa->setMinimumHeight(130);
+        sa->setMaximumHeight(190);
+        sa->setStyleSheet("background: transparent; border: none;");
+        auto *listHost = new QWidget;
+        listHost->setStyleSheet("background: transparent;");
+        m_accListLayout = new QVBoxLayout(listHost);
+        m_accListLayout->setContentsMargins(8, 6, 8, 6);
+        m_accListLayout->setSpacing(6);
+        sa->setWidget(listHost);
+        cardVl->addWidget(sa);
         refreshAccountsList();
         vl->addWidget(card);
 
@@ -275,7 +290,11 @@ private:
     void refreshAccountsList() {
         if (!m_accListLayout) return;
         while (QLayoutItem *it = m_accListLayout->takeAt(0)) {
-            if (it->widget()) it->widget()->deleteLater();
+            if (auto *w = it->widget()) {
+                w->hide();
+                w->setParent(nullptr);
+                w->deleteLater();
+            }
             delete it;
         }
         const auto accs = m_backend->listAccounts();
@@ -283,7 +302,7 @@ private:
             auto *row = new QWidget;
             row->setStyleSheet("background: transparent;");
             auto *hl = new QHBoxLayout(row);
-            hl->setContentsMargins(0, 2, 0, 2);
+            hl->setContentsMargins(4, 3, 4, 3);
             auto *nl = new QLabel(a.name);
             nl->setStyleSheet("color: #e4e4e7; font-size: 12.5px; font-weight: 500; background: transparent;");
             hl->addWidget(nl, 1);
@@ -293,6 +312,7 @@ private:
             hl->addWidget(st);
             m_accListLayout->addWidget(row);
         }
+        m_accListLayout->addStretch();
     }
 
     void goToStep(int next) {
