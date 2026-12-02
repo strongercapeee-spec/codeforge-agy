@@ -39,16 +39,11 @@ public:
         card->setObjectName("SetupCard");
         card->setStyleSheet(
             "#SetupCard {"
-            "  background-color: rgba(20, 20, 25, 0.96);"
+            "  background-color: #16161b;"
             "  border: 1px solid rgba(255, 255, 255, 0.12);"
             "  border-radius: 20px;"
             "}"
         );
-        auto *shadow = new QGraphicsDropShadowEffect(card);
-        shadow->setBlurRadius(36);
-        shadow->setOffset(0, 12);
-        shadow->setColor(QColor(0, 0, 0, 180));
-        card->setGraphicsEffect(shadow);
 
         auto *vl = new QVBoxLayout(card);
         vl->setContentsMargins(32, 26, 32, 24);
@@ -175,20 +170,21 @@ private:
         vl->addWidget(sub);
 
         auto *card = new QFrame;
-        card->setStyleSheet("QFrame { background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; }");
+        card->setStyleSheet("QFrame { background: #1d1d23; border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; }");
         auto *cardVl = new QVBoxLayout(card);
-        cardVl->setContentsMargins(6, 6, 6, 6);
+        cardVl->setContentsMargins(10, 8, 10, 8);
 
         auto *sa = new QScrollArea;
         sa->setWidgetResizable(true);
         sa->setFrameShape(QFrame::NoFrame);
         sa->setMinimumHeight(130);
         sa->setMaximumHeight(190);
-        sa->setStyleSheet("background: transparent; border: none;");
+        sa->setStyleSheet("QScrollArea { background: #1d1d23; border: none; }");
+        sa->viewport()->setStyleSheet("background: #1d1d23;");
         auto *listHost = new QWidget;
-        listHost->setStyleSheet("background: transparent;");
+        listHost->setStyleSheet("background: #1d1d23;");
         m_accListLayout = new QVBoxLayout(listHost);
-        m_accListLayout->setContentsMargins(8, 6, 8, 6);
+        m_accListLayout->setContentsMargins(6, 4, 6, 4);
         m_accListLayout->setSpacing(6);
         sa->setWidget(listHost);
         cardVl->addWidget(sa);
@@ -320,8 +316,6 @@ private:
         if (next == m_step) return;
         m_step = next;
         m_stack->setCurrentIndex(m_step);
-        QWidget *cur = m_stack->currentWidget();
-        smoothFadeIn(cur, 200, 0.0);
         updateStepUI();
     }
 
