@@ -272,7 +272,13 @@ void ComposerCard::onSubmit() {
         if (cmd == "/bypass") { m_editor->clear(); setMode("bypass"); emit modeChanged("bypass"); return; }
         if (cmd == "/model") { m_editor->clear(); showModelMenu(); return; }
         if (cmd == "/help") { m_editor->clear(); showSlashMenu(); return; }
-        if (QStringList{"/new", "/terminal", "/settings", "/clear", "/usage", "/grid"}.contains(cmd)) {
+        if (cmd == "/browser") {
+            const QString rest = txt.mid(8).trimmed();
+            m_editor->clear();
+            emit slashActionRequested(rest.isEmpty() ? "/browser" : ("/browser " + rest));
+            return;
+        }
+        if (QStringList{"/new", "/terminal", "/settings", "/clear", "/usage", "/grid", "/selftest"}.contains(cmd)) {
             m_editor->clear();
             emit slashActionRequested(cmd);
             return;
@@ -385,6 +391,7 @@ void ComposerCard::showPlusMenu() {
         {"Folder", [this]() { pickCwd(); }, false, "", "folder", {}, false},
         {"Actions ( / )", [this]() { showSlashMenu(); }, false, "12", "wrench", {}, false},
         {"Terminal (PTY)", [this]() { emit openTerminalRequested(); }, false, "PTY", "terminal", {}, false},
+        {"Browser", [this]() { emit slashActionRequested("/browser"); }, false, "/browser", "globe", {}, false},
         {"", nullptr, false, "", "", "", true},
         {"New Conversation", [this]() { emit slashActionRequested("/new"); }, false, "/new", "plus", {}, false},
         {"View Usage", [this]() { emit slashActionRequested("/usage"); }, false, "/usage", "gauge", {}, false},
@@ -408,6 +415,8 @@ void ComposerCard::showSlashMenu() {
         {"/model", [this]() { showModelMenu(); }, false, "Select model", "gauge", {}, false},
         {"/usage", [this]() { emit slashActionRequested("/usage"); }, false, "Quotas", "gauge", {}, false},
         {"/terminal", [this]() { emit slashActionRequested("/terminal"); }, false, "Open PTY", "terminal", {}, false},
+        {"/browser", [this]() { emit slashActionRequested("/browser"); }, false, "Web Preview", "globe", {}, false},
+        {"/selftest", [this]() { emit slashActionRequested("/selftest"); }, false, "Health Check", "shield", {}, false},
         {"/settings", [this]() { emit slashActionRequested("/settings"); }, false, "Preferences", "settings", {}, false},
     };
     auto *pop = new GlassPopover(items, "Slash Commands", 260, this);

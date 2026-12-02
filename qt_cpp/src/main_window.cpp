@@ -1,5 +1,6 @@
 #include "main_window.hpp"
 
+#include "browser_pane.hpp"
 #include "icons.hpp"
 #include "login_dialog.hpp"
 #include "motion.hpp"
@@ -43,7 +44,7 @@ private:
     QPoint m_dragPos;
 };
 
-static QWidget *makeCodeViewer(const QString &path, std::function<void()> onClose) {
+static QWidget *makeCodeViewer(const QString &path, std::function<void(QWidget *)> onClose) {
     auto *w = new QWidget;
     w->setStyleSheet("background-color: #0b0b0d;");
     auto *vl = new QVBoxLayout(w);
@@ -64,7 +65,7 @@ static QWidget *makeCodeViewer(const QString &path, std::function<void()> onClos
     cb->setIcon(svgIcon("x", "#a1a1aa", 13));
     cb->setIconSize(QSize(13, 13));
     cb->setFixedSize(24, 24);
-    QObject::connect(cb, &QPushButton::clicked, w, onClose);
+    QObject::connect(cb, &QPushButton::clicked, w, [w, onClose]() { onClose(w); });
     hl->addWidget(cb);
     vl->addWidget(hdr);
 
@@ -188,6 +189,7 @@ AntigravityMainWindow::AntigravityMainWindow(CodeForgeBackend *backend, QWidget 
     addTb("arrow-left", "Previous Pane", [this]() { if (!m_panes.isEmpty()) m_activeIdx = qMax(0, m_activeIdx - 1); });
     addTb("arrow-right", "Next Pane", [this]() { if (!m_panes.isEmpty()) m_activeIdx = qMin(m_panes.size() - 1, m_activeIdx + 1); });
     addTb("file-code", "Open File in Code Viewer", [this]() { openCodeFile(); });
+    addTb("globe", "Open Built-in Browser (/browser)", [this]() { openBrowserPane(); });
     tl->addStretch();
     addTb("gauge", "Models & Usage", [this]() { openSettings("models"); });
     addTb("more-vertical", "Settings (Ctrl+,)", [this]() { openSettings("general"); });
@@ -229,6 +231,9 @@ AntigravityMainWindow::AntigravityMainWindow(CodeForgeBackend *backend, QWidget 
     m_toast = new GlassToast(this);
     reloadState();
     newChatPane();
+    if (m_settings.selfTestEnabled) {
+        QTimer::singleShot(250, this, [this]() { runSelfCheck(true); });
+    }
     if (!m_settings.setupCompleted) {
         QTimer::singleShot(120, this, &AntigravityMainWindow::runSetupWizard);
     }
@@ -348,7 +353,10 @@ void AntigravityMainWindow::newChatPane(const QString &accountId, bool replaceEm
         if (cmd == "/new") newChatPane();
         else if (cmd == "/settings") openSettings("general");
         else if (cmd == "/usage") openSettings("models");
-        else if (cmd == "/clear") {
+        else if (cmd == "/selftest") runSelfCheck(false);
+        else if (cmd == "/browser" || cmd.startsWith("/browser ")) {
+            openBrowserPane(cmd.mid(8).trimmed());
+        } else if (cmd == "/clear") {
             if (auto *cp = findChatPane(id)) { cp->turns.clear(); cp->conversationId.clear(); cp->agyConversationId.clear(); cp->renderTurns(); }
         }
     });
@@ -479,11 +487,71 @@ void AntigravityMainWindow::newTerminalPane(const QString &accountId, const QStr
     p->start(termBin, termArgs);
 }
 
+void AntigravityMainWindow::openBrowserPane(const QString &url) {
+    if (!m_settings.browserEnabled) {
+        if (m_toast) m_toast->showMessage("Browser ist in den Settings deaktiviert.", true);
+        return;
+    }
+    for (auto *w : m_panes) {
+        if (auto *bp = qobject_cast<BrowserPaneWidget *>(w)) {
+            if (!url.isEmpty()) bp->navigateTo(url);
+            return;
+        }
+    }
+    auto *bp = new BrowserPaneWidget(this);
+    connect(bp, &BrowserPaneWidget::closeRequested, this, [this, bp]() { closeAuxiliaryPane(bp); });
+    connect(bp, &BrowserPaneWidget::sendUrlToAgentRequested, this, [this](const QString &u, const QString &title) {
+        ChatPaneWidget *target = nullptr;
+        for (auto *w : m_panes) {
+            if (auto *cp = qobject_cast<ChatPaneWidget *>(w)) {
+                target = cp;
+                break;
+            }
+        }
+        if (!target) {
+            newChatPane({}, false);
+            for (auto *w : m_panes) {
+                if (auto *cp = qobject_cast<ChatPaneWidget *>(w)) {
+                    target = cp;
+                    break;
+                }
+            }
+        }
+        if (target) {
+            const QString prompt = title.isEmpty()
+                ? QString("Prüfe und analysiere diese Seite im Browser: %1").arg(u)
+                : QString("Prüfe und analysiere diese Seite (%1): %2").arg(title, u);
+            target->startPrompt(prompt, m_settings);
+        }
+    });
+    if (!url.isEmpty()) bp->navigateTo(url);
+    m_panes.append(bp);
+    m_splitter->addWidget(bp);
+}
+
+void AntigravityMainWindow::runSelfCheck(bool silentIfOk) {
+    const auto disc = m_backend->discoverAgy(m_settings.agyPath);
+    const bool okDir = QFileInfo(m_backend->codeforgeHome()).isWritable();
+    const int accs = m_accounts.size();
+    if (okDir && disc.found && accs > 0) {
+        if (!silentIfOk && m_toast) {
+            m_toast->showMessage(QString("Self-Test OK · agy (%1) · %2 Account(s)").arg(disc.source).arg(accs));
+        }
+        return;
+    }
+    QStringList issues;
+    if (!okDir) issues << "~/.codeforge nicht beschreibbar";
+    if (!disc.found) issues << "agy CLI fehlt";
+    if (accs == 0) issues << "kein Account";
+    if (m_toast) {
+        m_toast->showMessage("Self-Test Warnung: " + issues.join(", "), true);
+    }
+}
+
 void AntigravityMainWindow::openCodeFile() {
     const QString path = QFileDialog::getOpenFileName(this, "Open File", m_settings.defaultCwd);
     if (path.isEmpty()) return;
-    QWidget *cv = nullptr;
-    cv = makeCodeViewer(path, [this, &cv]() { closeAuxiliaryPane(cv); });
+    QWidget *cv = makeCodeViewer(path, [this](QWidget *w) { closeAuxiliaryPane(w); });
     m_panes.append(cv);
     m_splitter->addWidget(cv);
     m_activeIdx = m_panes.size() - 1;

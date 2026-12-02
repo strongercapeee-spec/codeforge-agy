@@ -57,6 +57,8 @@ struct AppSettings {
     bool autoFailover = true;
     bool showTokenMetrics = true;
     bool notifyOnFinish = true;
+    bool selfTestEnabled = true;
+    bool browserEnabled = true;
     QString extraArgs;
     bool setupCompleted = false;
     QStringList pinnedConversations;

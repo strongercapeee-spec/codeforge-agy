@@ -5,6 +5,7 @@
 #include "models.hpp"
 #include <QElapsedTimer>
 #include <QLabel>
+#include <QPointer>
 #include <QProcess>
 #include <QScrollArea>
 #include <QStackedWidget>
@@ -77,7 +78,7 @@ private:
     QScrollArea *m_scroll;
     QWidget *m_transcriptCol;
     QVBoxLayout *m_transcriptLayout;
-    QLabel *m_liveStatusLbl = nullptr;
+    QPointer<QLabel> m_liveStatusLbl;
 
     QProcess *m_proc = nullptr;
     QByteArray m_stdoutBuf;

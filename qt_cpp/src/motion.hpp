@@ -11,6 +11,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
 #include <QPropertyAnimation>
 #include <QPushButton>
 #include <QScreen>
@@ -111,46 +112,45 @@ protected:
         m_anim->start();
     }
     void paintEvent(QPaintEvent *e) override {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing, true);
-        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        if (rect().isEmpty()) return;
+        {
+            QPainter p(this);
+            p.setRenderHint(QPainter::Antialiasing, true);
+            p.setRenderHint(QPainter::SmoothPixmapTransform, true);
 
-        const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        const qreal rad = qMin<qreal>(m_st.radius, r.height() * 0.5);
+            const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+            const qreal rad = qMin<qreal>(m_st.radius, r.height() * 0.5);
 
-        if (m_alpha > 0.002 || m_st.borderAlpha > 0.002) {
-            QPainterPath path;
-            path.addRoundedRect(r, rad, rad);
+            if (m_alpha > 0.002 || m_st.borderAlpha > 0.002) {
+                QPainterPath path;
+                path.addRoundedRect(r, rad, rad);
 
-            // Subtle vertical glass sheen
-            QLinearGradient bgGrad(r.topLeft(), r.bottomLeft());
-            const int topA = qBound(0, qRound((m_alpha * 1.25) * 255), 255);
-            const int botA = qBound(0, qRound((m_alpha * 0.78) * 255), 255);
-            bgGrad.setColorAt(0.0, QColor(255, 255, 255, topA));
-            bgGrad.setColorAt(1.0, QColor(255, 255, 255, botA));
-            p.fillPath(path, bgGrad);
+                QLinearGradient bgGrad(r.topLeft(), r.bottomLeft());
+                const int topA = qBound(0, qRound((m_alpha * 1.25) * 255), 255);
+                const int botA = qBound(0, qRound((m_alpha * 0.78) * 255), 255);
+                bgGrad.setColorAt(0.0, QColor(255, 255, 255, topA));
+                bgGrad.setColorAt(1.0, QColor(255, 255, 255, botA));
+                p.fillPath(path, bgGrad);
 
-            // Shimmer sweep on hover
-            if (m_shimmer->state() == QAbstractAnimation::Running) {
-                const qreal cx = m_shimmerPos * r.width();
-                QLinearGradient shGrad(cx - 36, 0, cx + 36, 0);
-                shGrad.setColorAt(0.0, QColor(255, 255, 255, 0));
-                shGrad.setColorAt(0.5, QColor(255, 255, 255, 26));
-                shGrad.setColorAt(1.0, QColor(255, 255, 255, 0));
-                p.fillPath(path, shGrad);
-            }
+                if (m_shimmer->state() == QAbstractAnimation::Running) {
+                    const qreal cx = m_shimmerPos * r.width();
+                    QLinearGradient shGrad(cx - 36, 0, cx + 36, 0);
+                    shGrad.setColorAt(0.0, QColor(255, 255, 255, 0));
+                    shGrad.setColorAt(0.5, QColor(255, 255, 255, 26));
+                    shGrad.setColorAt(1.0, QColor(255, 255, 255, 0));
+                    p.fillPath(path, shGrad);
+                }
 
-            // Smooth anti-aliased specular border
-            const qreal ba = qMin(0.22, m_st.borderAlpha + (m_hovered ? 0.045 : 0.0));
-            if (ba > 0.002) {
-                QLinearGradient brdGrad(r.topLeft(), r.bottomLeft());
-                brdGrad.setColorAt(0.0, QColor(255, 255, 255, qRound(ba * 1.35 * 255)));
-                brdGrad.setColorAt(1.0, QColor(255, 255, 255, qRound(ba * 0.65 * 255)));
-                p.setPen(QPen(QBrush(brdGrad), 1.0));
-                p.drawPath(path);
+                const qreal ba = qMin(0.22, m_st.borderAlpha + (m_hovered ? 0.045 : 0.0));
+                if (ba > 0.002) {
+                    QLinearGradient brdGrad(r.topLeft(), r.bottomLeft());
+                    brdGrad.setColorAt(0.0, QColor(255, 255, 255, qRound(ba * 1.35 * 255)));
+                    brdGrad.setColorAt(1.0, QColor(255, 255, 255, qRound(ba * 0.65 * 255)));
+                    p.setPen(QPen(QBrush(brdGrad), 1.0));
+                    p.drawPath(path);
+                }
             }
         }
-        p.end();
         QPushButton::paintEvent(e);
     }
 
@@ -231,8 +231,10 @@ public:
 protected:
     void mousePressEvent(QMouseEvent *e) override {
         if (e->button() == Qt::LeftButton) {
-            m_close();
-            if (m_cb) m_cb();
+            auto cb = m_cb;
+            auto closeFn = m_close;
+            closeFn();
+            if (cb) QTimer::singleShot(0, cb);
         }
     }
 

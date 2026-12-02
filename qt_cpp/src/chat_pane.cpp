@@ -198,6 +198,9 @@ ChatPaneWidget::ChatPaneWidget(CodeForgeBackend *backend,
 }
 
 ChatPaneWidget::~ChatPaneWidget() {
+    if (m_proc) {
+        m_proc->disconnect(this);
+    }
     abortTurn();
 }
 

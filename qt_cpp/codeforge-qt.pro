@@ -1,4 +1,4 @@
-QT += core gui widgets svg
+QT += core gui widgets svg network
 CONFIG += c++20 release
 TARGET = codeforge-qt
 
@@ -9,6 +9,7 @@ SOURCES += \
     src/chat_pane.cpp \
     src/sidebar.cpp \
     src/settings_dialog.cpp \
+    src/browser_pane.cpp \
     src/main_window.cpp
 
 HEADERS += \
@@ -22,4 +23,5 @@ HEADERS += \
     src/settings_dialog.hpp \
     src/login_dialog.hpp \
     src/setup_dialog.hpp \
+    src/browser_pane.hpp \
     src/main_window.hpp

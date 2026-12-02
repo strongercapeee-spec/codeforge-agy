@@ -15,7 +15,9 @@ public:
     void reloadState();
     void newChatPane(const QString &accountId = {}, bool replaceEmpty = true);
     void newTerminalPane(const QString &accountId = {}, const QString &cwd = {});
+    void openBrowserPane(const QString &url = {});
     void openCodeFile();
+    void runSelfCheck(bool silentIfOk = true);
     void openConversation(const QString &accountId, const QString &convId);
     void deleteConversation(const QString &accountId, const QString &convId);
     void togglePin(const QString &convId);

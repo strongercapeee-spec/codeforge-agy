@@ -7,6 +7,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPointer>
 #include <QScrollArea>
 #include <QTimer>
 
@@ -300,7 +301,37 @@ QWidget *AntigravitySettingsDialog::buildGeneralPage() {
         const QString f = QFileDialog::getOpenFileName(this, "Select agy binary", m_form.agyPath);
         if (!f.isEmpty()) m_form.agyPath = f;
     });
-    profVl->addWidget(makeRow("agy CLI binary", m_agy.found ? (m_agy.path + " (" + m_agy.source + ")") : "Not found", agyBtn, false));
+    profVl->addWidget(makeRow("agy CLI binary", m_agy.found ? (m_agy.path + " (" + m_agy.source + ")") : "Not found", agyBtn));
+
+    auto *browserSw = new ToggleSwitch(m_form.browserEnabled);
+    connect(browserSw, &QAbstractButton::toggled, this, [this](bool on) { m_form.browserEnabled = on; });
+    profVl->addWidget(makeRow("Built-in Browser & /browser", "Enable live HTTP preview pane, URL bar, and agent /browser actions.", browserSw));
+
+    auto *selfTestSw = new ToggleSwitch(m_form.selfTestEnabled);
+    connect(selfTestSw, &QAbstractButton::toggled, this, [this](bool on) { m_form.selfTestEnabled = on; });
+    auto *selfTestControls = new QWidget;
+    auto *stHl = new QHBoxLayout(selfTestControls);
+    stHl->setContentsMargins(0, 0, 0, 0);
+    stHl->setSpacing(10);
+    auto *runCheckBtn = makeGlassPill("Run Check");
+    connect(runCheckBtn, &QPushButton::clicked, this, [this]() {
+        const auto disc = m_backend->discoverAgy(m_form.agyPath);
+        const bool okDir = QFileInfo(m_backend->codeforgeHome()).isWritable();
+        const int accs = m_accounts.size();
+        if (okDir && disc.found && accs > 0) {
+            if (m_toast) m_toast->showMessage(QString("Self-Test OK · agy (%1) · %2 Account(s)").arg(disc.source).arg(accs));
+        } else {
+            QStringList errs;
+            if (!okDir) errs << "~/.codeforge nicht beschreibbar";
+            if (!disc.found) errs << "agy CLI fehlt";
+            if (accs == 0) errs << "kein Account";
+            if (m_toast) m_toast->showMessage("Self-Test: " + errs.join(", "), true);
+        }
+    });
+    stHl->addWidget(runCheckBtn);
+    stHl->addWidget(selfTestSw);
+    profVl->addWidget(makeRow("Automatic Self-Tests", "Run startup & runtime health checks (data dir, agy CLI, accounts).", selfTestControls, false));
+
     vl->addWidget(profCard);
     vl->addStretch();
     return wrapScroll(page);
@@ -494,10 +525,12 @@ void AntigravitySettingsDialog::rebuildAccountsList() {
                     delB->setStyleSheet(
                         "QPushButton { background: #ef4444; color: #ffffff; border: none; border-radius: 12px; padding: 5px 13px; font-size: 12px; font-weight: 600; }"
                     );
-                    QTimer::singleShot(3000, delB, [delB]() {
-                        delB->setProperty("confirming", false);
-                        delB->setText("Delete");
-                        delB->setStyleSheet(
+                    QPointer<QPushButton> safeBtn(delB);
+                    QTimer::singleShot(3000, this, [safeBtn]() {
+                        if (!safeBtn) return;
+                        safeBtn->setProperty("confirming", false);
+                        safeBtn->setText("Delete");
+                        safeBtn->setStyleSheet(
                             "QPushButton { background: rgba(239,68,68,0.12); color: #fca5a5; border: 1px solid rgba(239,68,68,0.25); border-radius: 12px; padding: 5px 13px; font-size: 12px; }"
                         );
                     });
