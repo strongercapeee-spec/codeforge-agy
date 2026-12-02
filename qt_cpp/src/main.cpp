@@ -1,10 +1,21 @@
 #include "backend.hpp"
 #include "main_window.hpp"
 #include <QApplication>
+#include <QCoreApplication>
+#include <QFileInfo>
+#include <QIcon>
 
 int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
     app.setApplicationName("Antigravity");
+
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QString localIcon = appDir + "/../../qt_app/assets/antigravity.png";
+    if (QFileInfo::exists(localIcon)) {
+        app.setWindowIcon(QIcon(localIcon));
+    } else if (QFileInfo::exists("/usr/share/pixmaps/antigravity.png")) {
+        app.setWindowIcon(QIcon("/usr/share/pixmaps/antigravity.png"));
+    }
     app.setStyleSheet(R"(
         QWidget {
             background-color: #0b0b0d;

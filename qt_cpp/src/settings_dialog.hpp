@@ -33,6 +33,8 @@ protected:
 
 private:
     QWidget *buildGeneralPage();
+    QWidget *buildAppearancePage();
+    QWidget *buildNotificationsPage();
     QWidget *buildModelsPage();
     QWidget *buildAccountsPage();
     QWidget *buildShortcutsPage();

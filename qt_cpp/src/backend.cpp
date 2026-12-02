@@ -59,6 +59,10 @@ AppSettings CodeForgeBackend::loadSettings() const {
     s.sendKey = o.value("sendKey").toString("enter");
     s.voiceVolume = o.value("voiceVolume").toInt(100);
     s.aiCreditOverages = o.value("aiCreditOverages").toBool(false);
+    s.autoFailover = o.value("autoFailover").toBool(true);
+    s.showTokenMetrics = o.value("showTokenMetrics").toBool(true);
+    s.notifyOnFinish = o.value("notifyOnFinish").toBool(true);
+    s.extraArgs = o.value("extraArgs").toString();
     s.setupCompleted = o.value("setupCompleted").toBool(false);
     for (const auto &v : o.value("pinnedConversations").toArray()) {
         s.pinnedConversations.append(v.toString());
@@ -80,6 +84,10 @@ void CodeForgeBackend::saveSettings(const AppSettings &s) const {
     o["sendKey"] = s.sendKey;
     o["voiceVolume"] = s.voiceVolume;
     o["aiCreditOverages"] = s.aiCreditOverages;
+    o["autoFailover"] = s.autoFailover;
+    o["showTokenMetrics"] = s.showTokenMetrics;
+    o["notifyOnFinish"] = s.notifyOnFinish;
+    o["extraArgs"] = s.extraArgs;
     o["setupCompleted"] = s.setupCompleted;
     QJsonArray pins;
     for (const auto &p : s.pinnedConversations) pins.append(p);

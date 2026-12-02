@@ -7,7 +7,10 @@
 #include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLinearGradient>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
 #include <QPropertyAnimation>
 #include <QPushButton>
 #include <QScreen>
@@ -69,46 +72,104 @@ public:
         : QPushButton(text, parent), m_st(st), m_alpha(st.idleAlpha) {
         setCursor(Qt::PointingHandCursor);
         m_anim = new QVariantAnimation(this);
-        m_anim->setDuration(120);
+        m_anim->setDuration(160);
         m_anim->setEasingCurve(QEasingCurve::OutCubic);
         connect(m_anim, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) {
             m_alpha = v.toReal();
-            applyStyle(m_alpha, m_alpha > (m_st.idleAlpha + m_st.hoverAlpha) * 0.5);
+            applyTextStyle(m_alpha > (m_st.idleAlpha + m_st.hoverAlpha) * 0.5);
+            update();
         });
-        applyStyle(m_st.idleAlpha, false);
+        m_shimmer = new QVariantAnimation(this);
+        m_shimmer->setDuration(420);
+        m_shimmer->setEasingCurve(QEasingCurve::OutCubic);
+        m_shimmer->setStartValue(-0.3);
+        m_shimmer->setEndValue(1.3);
+        connect(m_shimmer, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) {
+            m_shimmerPos = v.toReal();
+            update();
+        });
+        applyTextStyle(false);
     }
 
 protected:
     void enterEvent(QEnterEvent *e) override {
         QPushButton::enterEvent(e);
+        m_hovered = true;
         m_anim->stop();
         m_anim->setStartValue(m_alpha);
         m_anim->setEndValue(m_st.hoverAlpha);
         m_anim->start();
+        m_shimmer->stop();
+        m_shimmer->start();
     }
     void leaveEvent(QEvent *e) override {
         QPushButton::leaveEvent(e);
+        m_hovered = false;
         m_anim->stop();
         m_anim->setStartValue(m_alpha);
         m_anim->setEndValue(m_st.idleAlpha);
         m_anim->start();
     }
+    void paintEvent(QPaintEvent *e) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+
+        const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        const qreal rad = qMin<qreal>(m_st.radius, r.height() * 0.5);
+
+        if (m_alpha > 0.002 || m_st.borderAlpha > 0.002) {
+            QPainterPath path;
+            path.addRoundedRect(r, rad, rad);
+
+            // Subtle vertical glass sheen
+            QLinearGradient bgGrad(r.topLeft(), r.bottomLeft());
+            const int topA = qBound(0, qRound((m_alpha * 1.25) * 255), 255);
+            const int botA = qBound(0, qRound((m_alpha * 0.78) * 255), 255);
+            bgGrad.setColorAt(0.0, QColor(255, 255, 255, topA));
+            bgGrad.setColorAt(1.0, QColor(255, 255, 255, botA));
+            p.fillPath(path, bgGrad);
+
+            // Shimmer sweep on hover
+            if (m_shimmer->state() == QAbstractAnimation::Running) {
+                const qreal cx = m_shimmerPos * r.width();
+                QLinearGradient shGrad(cx - 36, 0, cx + 36, 0);
+                shGrad.setColorAt(0.0, QColor(255, 255, 255, 0));
+                shGrad.setColorAt(0.5, QColor(255, 255, 255, 26));
+                shGrad.setColorAt(1.0, QColor(255, 255, 255, 0));
+                p.fillPath(path, shGrad);
+            }
+
+            // Smooth anti-aliased specular border
+            const qreal ba = qMin(0.22, m_st.borderAlpha + (m_hovered ? 0.045 : 0.0));
+            if (ba > 0.002) {
+                QLinearGradient brdGrad(r.topLeft(), r.bottomLeft());
+                brdGrad.setColorAt(0.0, QColor(255, 255, 255, qRound(ba * 1.35 * 255)));
+                brdGrad.setColorAt(1.0, QColor(255, 255, 255, qRound(ba * 0.65 * 255)));
+                p.setPen(QPen(QBrush(brdGrad), 1.0));
+                p.drawPath(path);
+            }
+        }
+        p.end();
+        QPushButton::paintEvent(e);
+    }
 
 private:
-    void applyStyle(qreal alpha, bool hovered) {
+    void applyTextStyle(bool hovered) {
         const QString align = m_st.alignLeft ? "text-align: left;" : "";
         const QString tc = hovered ? m_st.hoverTextColor : m_st.textColor;
-        const qreal ba = qMin(0.20, m_st.borderAlpha + (hovered ? 0.04 : 0.0));
         setStyleSheet(QString(
-            "QPushButton { background-color: rgba(255,255,255,%1); color: %2; "
-            "border: 1px solid rgba(255,255,255,%3); border-radius: %4px; padding: %5; "
-            "font-size: %6px; font-weight: %7; %8 }"
-        ).arg(alpha, 0, 'f', 3).arg(tc).arg(ba, 0, 'f', 3).arg(m_st.radius).arg(m_st.padding).arg(m_st.fontSize).arg(m_st.fontWeight).arg(align));
+            "QPushButton { background: transparent; color: %1; border: none; border-radius: %2px; padding: %3; "
+            "font-size: %4px; font-weight: %5; %6 }"
+        ).arg(tc).arg(m_st.radius).arg(m_st.padding).arg(m_st.fontSize).arg(m_st.fontWeight).arg(align));
     }
 
     Style m_st;
     qreal m_alpha;
+    qreal m_shimmerPos = -0.3;
+    bool m_hovered = false;
     QVariantAnimation *m_anim;
+    QVariantAnimation *m_shimmer;
 };
 
 struct PopoverItem {

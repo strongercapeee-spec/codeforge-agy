@@ -350,7 +350,7 @@ void ChatPaneWidget::startPrompt(const QString &prompt, const AppSettings &setti
     for (const auto &it : curWeekly.items) {
         if (it.group == targetGroup) { curPct = it.percent; break; }
     }
-    if (curPct == 0) {
+    if (curPct == 0 && settings.autoFailover) {
         for (const auto &cand : m_backend->listAccounts()) {
             if (cand.id == accountId || !cand.loggedIn) continue;
             int candPct = 100;
@@ -408,6 +408,9 @@ void ChatPaneWidget::startPrompt(const QString &prompt, const AppSettings &setti
     if (mode == "bypass") args << "--dangerously-skip-permissions";
     else if (mode == "accept-edits") args << "--mode" << "accept-edits";
     else if (mode == "plan" || mode == "auto") args << "--mode" << mode;
+    if (!settings.extraArgs.trimmed().isEmpty()) {
+        args << settings.extraArgs.trimmed().split(' ', Qt::SkipEmptyParts);
+    }
     args << ("-p=" + prompt);
 
     m_proc = new QProcess(this);
@@ -524,7 +527,7 @@ void ChatPaneWidget::onProcFinished(int exitCode, QProcess::ExitStatus) {
         const bool isQuotaErr = !m_aborted &&
             (errLow.contains("quota") || errLow.contains("rate limit") || errLow.contains("limit reached") ||
              errLow.contains("429") || errLow.contains("resource_exhausted") || errLow.contains("exhausted"));
-        if (isQuotaErr) {
+        if (isQuotaErr && m_lastSettings.autoFailover) {
             const bool isClaude = model.toLower().contains("claude");
             const QString targetGroup = isClaude ? "Claude/GPT" : "Gemini";
             const auto allAccs = m_backend->listAccounts();

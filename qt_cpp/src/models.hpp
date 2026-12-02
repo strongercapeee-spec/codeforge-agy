@@ -54,6 +54,10 @@ struct AppSettings {
     QString sendKey = "enter";
     int voiceVolume = 100;
     bool aiCreditOverages = false;
+    bool autoFailover = true;
+    bool showTokenMetrics = true;
+    bool notifyOnFinish = true;
+    QString extraArgs;
     bool setupCompleted = false;
     QStringList pinnedConversations;
 };

@@ -103,6 +103,8 @@ AntigravitySettingsDialog::AntigravitySettingsDialog(const AppSettings &settings
 
     const QVector<QPair<QString, QString>> navs = {
         {"general", "General"},
+        {"appearance", "Appearance"},
+        {"notifications", "Notifications"},
         {"models", "Models & Usage"},
         {"accounts", "Accounts"},
         {"shortcuts", "Shortcuts"},
@@ -152,6 +154,8 @@ AntigravitySettingsDialog::AntigravitySettingsDialog(const AppSettings &settings
 
     m_stack = new QStackedWidget;
     m_stack->addWidget(buildGeneralPage());
+    m_stack->addWidget(buildAppearancePage());
+    m_stack->addWidget(buildNotificationsPage());
     m_stack->addWidget(buildModelsPage());
     m_stack->addWidget(buildAccountsPage());
     m_stack->addWidget(buildShortcutsPage());
@@ -203,7 +207,10 @@ void AntigravitySettingsDialog::setAccounts(const QVector<AccountInfo> &accounts
 }
 
 void AntigravitySettingsDialog::selectSection(const QString &key) {
-    const QHash<QString, int> idxMap{{"general", 0}, {"models", 1}, {"accounts", 2}, {"shortcuts", 3}, {"application", 4}};
+    const QHash<QString, int> idxMap{
+        {"general", 0}, {"appearance", 1}, {"notifications", 2},
+        {"models", 3}, {"accounts", 4}, {"shortcuts", 5}, {"application", 6}
+    };
     m_stack->setCurrentIndex(idxMap.value(key, 0));
     for (auto it = m_navBtns.begin(); it != m_navBtns.end(); ++it) {
         const bool active = (it.key() == key);
@@ -383,6 +390,62 @@ QWidget *AntigravitySettingsDialog::buildAccountsPage() {
     auto [card, cvl] = makeCardGroup();
     m_accountsListLayout = cvl;
     rebuildAccountsList();
+    vl->addWidget(card);
+
+    auto [foCard, foVl] = makeCardGroup();
+    auto *foSw = new ToggleSwitch(m_form.autoFailover);
+    connect(foSw, &QAbstractButton::toggled, this, [this](bool on) { m_form.autoFailover = on; });
+    foVl->addWidget(makeRow("Automatic Quota Failover", "Automatically switch to the next logged-in account when quota is exhausted.", foSw, false));
+    vl->addWidget(foCard);
+    vl->addStretch();
+    return wrapScroll(page);
+}
+
+QWidget *AntigravitySettingsDialog::buildAppearancePage() {
+    auto *page = new QWidget;
+    auto *vl = new QVBoxLayout(page);
+    vl->setContentsMargins(40, 32, 40, 32);
+    vl->setSpacing(20);
+    auto *t = new QLabel("Appearance");
+    t->setStyleSheet("color: #ffffff; font-size: 20px; font-weight: 600;");
+    auto *sub = new QLabel("Customize visual density, glass effects, and metrics.");
+    sub->setStyleSheet("color: #71717a; font-size: 12.5px;");
+    vl->addWidget(t);
+    vl->addWidget(sub);
+
+    auto [card, cvl] = makeCardGroup();
+    auto *tokSw = new ToggleSwitch(m_form.showTokenMetrics);
+    connect(tokSw, &QAbstractButton::toggled, this, [this](bool on) { m_form.showTokenMetrics = on; });
+    cvl->addWidget(makeRow("Show token & timing metrics", "Display response duration and token counts under assistant replies.", tokSw));
+
+    auto *sendKeyCombo = new QComboBox;
+    sendKeyCombo->setStyleSheet("QComboBox { background: rgba(255,255,255,0.06); color: #e4e4e7; border: 1px solid rgba(255,255,255,0.09); border-radius: 12px; padding: 6px 14px; font-size: 12px; }");
+    sendKeyCombo->addItem("Enter", "enter");
+    sendKeyCombo->addItem("Ctrl + Enter", "ctrl+enter");
+    sendKeyCombo->setCurrentIndex(qMax(0, sendKeyCombo->findData(m_form.sendKey)));
+    connect(sendKeyCombo, &QComboBox::currentIndexChanged, this, [this, sendKeyCombo]() { m_form.sendKey = sendKeyCombo->currentData().toString(); });
+    cvl->addWidget(makeRow("Send message shortcut", "Choose which key sends messages in the composer.", sendKeyCombo, false));
+    vl->addWidget(card);
+    vl->addStretch();
+    return wrapScroll(page);
+}
+
+QWidget *AntigravitySettingsDialog::buildNotificationsPage() {
+    auto *page = new QWidget;
+    auto *vl = new QVBoxLayout(page);
+    vl->setContentsMargins(40, 32, 40, 32);
+    vl->setSpacing(20);
+    auto *t = new QLabel("Notifications");
+    t->setStyleSheet("color: #ffffff; font-size: 20px; font-weight: 600;");
+    auto *sub = new QLabel("Control completion alerts and feedback.");
+    sub->setStyleSheet("color: #71717a; font-size: 12.5px;");
+    vl->addWidget(t);
+    vl->addWidget(sub);
+
+    auto [card, cvl] = makeCardGroup();
+    auto *notSw = new ToggleSwitch(m_form.notifyOnFinish);
+    connect(notSw, &QAbstractButton::toggled, this, [this](bool on) { m_form.notifyOnFinish = on; });
+    cvl->addWidget(makeRow("Agent completion alerts", "Show subtle status notification when a long turn finishes.", notSw, false));
     vl->addWidget(card);
     vl->addStretch();
     return wrapScroll(page);
