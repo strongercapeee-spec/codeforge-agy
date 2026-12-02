@@ -83,7 +83,11 @@ private:
     QProcess *m_proc = nullptr;
     QByteArray m_stdoutBuf;
     bool m_aborted = false;
+    bool m_stickToBottom = true;
+    bool m_rendering = false;
+    int m_savedScrollVal = 0;
     QElapsedTimer m_elapsed;
     QTimer *m_timer;
+    QTimer *m_renderThrottle = nullptr;
     AppSettings m_lastSettings;
 };

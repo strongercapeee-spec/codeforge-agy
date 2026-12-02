@@ -180,6 +180,30 @@ ChatPaneWidget::ChatPaneWidget(CodeForgeBackend *backend,
     m_scroll->setWidget(host);
     cl->addWidget(m_scroll, 1);
 
+    auto *sb = m_scroll->verticalScrollBar();
+    connect(sb, &QScrollBar::valueChanged, this, [this, sb](int v) {
+        if (m_rendering) return;
+        m_savedScrollVal = v;
+        m_stickToBottom = (sb->maximum() <= 0) || (v >= sb->maximum() - 40);
+    });
+    connect(sb, &QScrollBar::rangeChanged, this, [this, sb](int, int max) {
+        if (max <= 0) return;
+        const bool wasRendering = m_rendering;
+        m_rendering = true;
+        if (m_stickToBottom) {
+            sb->setValue(max);
+            m_savedScrollVal = max;
+        } else {
+            sb->setValue(qBound(0, m_savedScrollVal, max));
+        }
+        m_rendering = wasRendering;
+    });
+
+    m_renderThrottle = new QTimer(this);
+    m_renderThrottle->setSingleShot(true);
+    m_renderThrottle->setInterval(60);
+    connect(m_renderThrottle, &QTimer::timeout, this, &ChatPaneWidget::renderTurns);
+
     auto *dock = new QWidget;
     dock->setStyleSheet("background: #0b0b0d;");
     auto *dl = new QHBoxLayout(dock);
@@ -247,6 +271,8 @@ void ChatPaneWidget::renderTurns() {
     m_chatTitleLbl->setText(title);
     if (empty) return;
 
+    m_rendering = true;
+    m_scroll->setUpdatesEnabled(false);
     while (QLayoutItem *it = m_transcriptLayout->takeAt(0)) {
         if (it->widget()) it->widget()->deleteLater();
         delete it;
@@ -404,8 +430,16 @@ void ChatPaneWidget::renderTurns() {
     }
 
     m_transcriptLayout->addStretch();
-    QTimer::singleShot(15, this, [this]() {
-        m_scroll->verticalScrollBar()->setValue(m_scroll->verticalScrollBar()->maximum());
+    m_scroll->setUpdatesEnabled(true);
+    QTimer::singleShot(0, this, [this]() {
+        auto *sb = m_scroll->verticalScrollBar();
+        if (m_stickToBottom) {
+            sb->setValue(sb->maximum());
+            m_savedScrollVal = sb->maximum();
+        } else {
+            sb->setValue(qBound(0, m_savedScrollVal, sb->maximum()));
+        }
+        m_rendering = false;
     });
 }
 
@@ -459,6 +493,7 @@ void ChatPaneWidget::startPrompt(const QString &prompt, const AppSettings &setti
 
     turns.append(turn);
     m_aborted = false;
+    m_stickToBottom = true;
     m_stdoutBuf.clear();
     m_elapsed.start();
     m_timer->start();
@@ -514,7 +549,9 @@ void ChatPaneWidget::onStdoutReady() {
         m_stdoutBuf.remove(0, nl + 1);
         if (!line.isEmpty()) processJsonLine(line);
     }
-    renderTurns();
+    if (m_renderThrottle && !m_renderThrottle->isActive()) {
+        m_renderThrottle->start();
+    }
 }
 
 void ChatPaneWidget::processJsonLine(const QString &line) {
@@ -630,6 +667,7 @@ void ChatPaneWidget::onProcFinished(int exitCode, QProcess::ExitStatus) {
 
     m_welcomeComposer->setRunning(false);
     m_chatComposer->setRunning(false);
+    if (m_renderThrottle) m_renderThrottle->stop();
     renderTurns();
     emit conversationUpdated();
 }
