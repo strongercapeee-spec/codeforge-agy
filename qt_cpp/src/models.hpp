@@ -133,6 +133,8 @@ struct ChatTurn {
     int inputTokens = 0;
     int outputTokens = 0;
     int thinkingTokens = 0;
+    int cacheTokens = 0;
+    double costUsd = 0.0;
     qint64 createdAt = 0;
 };
 

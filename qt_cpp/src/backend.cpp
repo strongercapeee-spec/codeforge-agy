@@ -590,6 +590,8 @@ ConversationDetail CodeForgeBackend::loadConversation(const QString &accountId, 
         t.inputTokens = to.value("inputTokens").toInt();
         t.outputTokens = to.value("outputTokens").toInt();
         t.thinkingTokens = to.value("thinkingTokens").toInt();
+        t.cacheTokens = to.value("cacheTokens").toInt();
+        t.costUsd = to.value("costUsd").toDouble();
         t.createdAt = to.value("createdAt").toInteger();
         for (const auto &tsv : to.value("tools").toArray()) {
             const auto tso = tsv.toObject();
@@ -638,6 +640,8 @@ void CodeForgeBackend::saveConversation(const ConversationDetail &detail) const 
         to["inputTokens"] = t.inputTokens;
         to["outputTokens"] = t.outputTokens;
         to["thinkingTokens"] = t.thinkingTokens;
+        to["cacheTokens"] = t.cacheTokens;
+        to["costUsd"] = t.costUsd;
         to["createdAt"] = t.createdAt;
         turnsArr.append(to);
     }

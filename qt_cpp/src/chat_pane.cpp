@@ -336,11 +336,15 @@ void ChatPaneWidget::renderTurns() {
                 ib->setFixedSize(24, 24);
                 ar->addWidget(ib);
             }
-            const QString metaTxt = t.durationSecs > 0
-                ? QString("Worked for %1s · ↓ %2 tokens").arg(t.durationSecs, 0, 'f', 1).arg(fmtTokens(t.outputTokens))
+            QString metaTxt = t.durationSecs > 0
+                ? QString("Worked for %1s · ↓ %2 out").arg(t.durationSecs, 0, 'f', 1).arg(fmtTokens(t.outputTokens))
                 : "just now";
+            const int totalIn = t.inputTokens + t.cacheTokens;
+            if (totalIn > 0) metaTxt += QString(" · ↑ %1 in/cache").arg(fmtTokens(totalIn));
+            if (t.costUsd > 0.0) metaTxt += QString(" · $%1").arg(t.costUsd, 0, 'f', t.costUsd >= 0.10 ? 2 : 4);
             auto *meta = new QLabel(metaTxt);
-            meta->setStyleSheet("color: #71717a; font-size: 11px; margin-left: 6px;");
+            const QString metaCol = t.costUsd >= 1.0 ? "#f87171" : (t.costUsd >= 0.25 ? "#fbbf24" : "#71717a");
+            meta->setStyleSheet(QString("color: %1; font-size: 11px; margin-left: 6px;").arg(metaCol));
             ar->addWidget(meta);
             ar->addStretch();
             m_transcriptLayout->addWidget(actW);
@@ -608,6 +612,8 @@ void ChatPaneWidget::processJsonLine(const QString &line) {
             const auto u = msg.value("usage").toObject();
             turn.inputTokens = u.value("input_tokens").toInt(turn.inputTokens);
             turn.outputTokens = u.value("output_tokens").toInt(turn.outputTokens);
+            const int cSum = u.value("cache_creation_input_tokens").toInt(0) + u.value("cache_read_input_tokens").toInt(0);
+            if (cSum > 0) turn.cacheTokens = cSum;
         }
         for (const auto &bv : msg.value("content").toArray()) {
             const auto b = bv.toObject();
@@ -715,11 +721,16 @@ void ChatPaneWidget::processJsonLine(const QString &line) {
             } else if (turn.response.isEmpty() && !resStr.isEmpty()) {
                 turn.response = resStr;
             }
+            if (o.contains("total_cost_usd")) {
+                turn.costUsd = o.value("total_cost_usd").toDouble(turn.costUsd);
+            }
             if (o.contains("usage")) {
                 const auto u = o.value("usage").toObject();
                 turn.inputTokens = u.value("input_tokens").toInt(turn.inputTokens);
                 turn.outputTokens = u.value("output_tokens").toInt(turn.outputTokens);
                 turn.thinkingTokens = u.value("thinking_tokens").toInt(turn.thinkingTokens);
+                const int cSum = u.value("cache_creation_input_tokens").toInt(0) + u.value("cache_read_input_tokens").toInt(0);
+                if (cSum > 0) turn.cacheTokens = cSum;
             }
         }
     } else if (evName == "error") {
