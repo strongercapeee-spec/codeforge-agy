@@ -345,6 +345,58 @@ QWidget *AntigravitySettingsDialog::buildGeneralPage() {
     profVl->addWidget(makeRow("Automatic Self-Tests", "Run startup & runtime health checks (data dir, agy CLI, accounts).", selfTestControls, false));
 
     vl->addWidget(profCard);
+
+    auto [ccCard, ccVl] = makeCardGroup();
+    auto *apiWrap = new QWidget;
+    apiWrap->setStyleSheet("background: transparent; border: none;");
+    auto *awl = new QHBoxLayout(apiWrap);
+    awl->setContentsMargins(0, 0, 0, 0);
+    awl->setSpacing(6);
+    auto *apiEdit = new QLineEdit(m_form.anthropicApiKey);
+    apiEdit->setEchoMode(QLineEdit::Password);
+    apiEdit->setPlaceholderText("sk-ant-...");
+    apiEdit->setFixedWidth(210);
+    apiEdit->setStyleSheet("QLineEdit { background: rgba(0,0,0,0.35); color: #f4f4f5; border: 1px solid rgba(255,255,255,0.10); border-radius: 11px; padding: 6px 12px; font-size: 12px; } QLineEdit:focus { border-color: #3b82f6; }");
+    connect(apiEdit, &QLineEdit::textChanged, this, [this](const QString &txt) { m_form.anthropicApiKey = txt.trimmed(); });
+    auto *eyeBtn = makeGlassPill("Show");
+    connect(eyeBtn, &QPushButton::clicked, this, [apiEdit, eyeBtn]() {
+        const bool hidden = apiEdit->echoMode() == QLineEdit::Password;
+        apiEdit->setEchoMode(hidden ? QLineEdit::Normal : QLineEdit::Password);
+        eyeBtn->setText(hidden ? "Hide" : "Show");
+    });
+    awl->addWidget(apiEdit);
+    awl->addWidget(eyeBtn);
+    ccVl->addWidget(makeRow("Anthropic API Key", "Für Claude Code Modelle (Sonnet / Opus / Haiku) über deinen API Key.", apiWrap));
+
+    const auto cDisc = m_backend->discoverClaude(m_form.claudePath);
+    auto *cWrap = new QWidget;
+    cWrap->setStyleSheet("background: transparent; border: none;");
+    auto *cwl = new QHBoxLayout(cWrap);
+    cwl->setContentsMargins(0, 0, 0, 0);
+    cwl->setSpacing(6);
+    auto *cCheckBtn = makeGlassPill("Check");
+    connect(cCheckBtn, &QPushButton::clicked, this, [this]() {
+        const auto d = m_backend->discoverClaude(m_form.claudePath);
+        const bool hasKey = !m_form.anthropicApiKey.trimmed().isEmpty() || !qEnvironmentVariable("ANTHROPIC_API_KEY").trimmed().isEmpty();
+        if (d.found && hasKey) {
+            if (m_toast) m_toast->showMessage("Claude Code OK · " + d.path);
+        } else {
+            QStringList errs;
+            if (!d.found) errs << "claude CLI fehlt";
+            if (!hasKey) errs << "API Key fehlt";
+            if (m_toast) m_toast->showMessage("Claude Code: " + errs.join(", "), true);
+        }
+    });
+    auto *cBrowseBtn = makeGlassPill("Browse...");
+    connect(cBrowseBtn, &QPushButton::clicked, this, [this]() {
+        const QString f = QFileDialog::getOpenFileName(this, "Select claude binary", m_form.claudePath);
+        if (!f.isEmpty()) m_form.claudePath = f;
+    });
+    cwl->addWidget(cCheckBtn);
+    cwl->addWidget(cBrowseBtn);
+    ccVl->addWidget(makeRow("Claude Code CLI", cDisc.found ? (cDisc.path + " (" + cDisc.source + ")") : "Not found", cWrap, false));
+    vl->addWidget(ccCard);
+
     vl->addStretch();
     return wrapScroll(page);
 }

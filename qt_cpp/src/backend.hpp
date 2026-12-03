@@ -18,7 +18,9 @@ public:
     void saveSettings(const AppSettings &s) const;
 
     AgyDiscovery discoverAgy(const QString &customPath = {}) const;
+    AgyDiscovery discoverClaude(const QString &customPath = {}) const;
     QProcessEnvironment isolatedEnv(const QString &accountId) const;
+    QProcessEnvironment claudeEnv(const QString &accountId, const AppSettings &s) const;
     QVector<AgyModelInfo> fallbackModels() const;
 
     QVector<AccountInfo> listAccounts() const;

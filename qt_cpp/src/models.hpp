@@ -97,10 +97,16 @@ struct AppSettings {
     bool selfTestEnabled = true;
     bool browserEnabled = true;
     int estTokensPerAccountM = 5;
+    QString claudePath;
+    QString anthropicApiKey;
     QString extraArgs;
     bool setupCompleted = false;
     QStringList pinnedConversations;
 };
+
+inline bool isClaudeCodeModel(const QString &modelId) {
+    return modelId.startsWith("claude-code:");
+}
 
 struct ChatToolStep {
     QString id;

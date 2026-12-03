@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QScrollBar>
@@ -446,29 +447,34 @@ void ChatPaneWidget::renderTurns() {
 void ChatPaneWidget::startPrompt(const QString &prompt, const AppSettings &settings) {
     if (m_proc) return;
     m_lastSettings = settings;
-    const auto disc = m_backend->discoverAgy(settings.agyPath);
+    const bool useClaudeCode = isClaudeCodeModel(model);
+    const auto disc = useClaudeCode
+        ? m_backend->discoverClaude(settings.claudePath)
+        : m_backend->discoverAgy(settings.agyPath);
 
     // Pre-flight check: if current account's cached quota for this model family is 0%, switch immediately
-    const bool isClaude = model.toLower().contains("claude");
-    const QString targetGroup = isClaude ? "Claude/GPT" : "Gemini";
-    const auto curWeekly = m_backend->loadWeeklyStatus(accountId);
-    int curPct = -1;
-    for (const auto &it : curWeekly.items) {
-        if (it.group == targetGroup) { curPct = it.percent; break; }
-    }
-    if (curPct == 0 && settings.autoFailover) {
-        for (const auto &cand : m_backend->listAccounts()) {
-            if (cand.id == accountId || !cand.loggedIn) continue;
-            int candPct = 100;
-            for (const auto &it : cand.weekly.items) {
-                if (it.group == targetGroup) { candPct = it.percent; break; }
-            }
-            if (candPct > 0) {
-                accountId = cand.id;
-                accountName = cand.name;
-                agyConversationId.clear();
-                emit accountChanged(paneId, cand.id);
-                break;
+    if (!useClaudeCode) {
+        const bool isClaude = model.toLower().contains("claude");
+        const QString targetGroup = isClaude ? "Claude/GPT" : "Gemini";
+        const auto curWeekly = m_backend->loadWeeklyStatus(accountId);
+        int curPct = -1;
+        for (const auto &it : curWeekly.items) {
+            if (it.group == targetGroup) { curPct = it.percent; break; }
+        }
+        if (curPct == 0 && settings.autoFailover) {
+            for (const auto &cand : m_backend->listAccounts()) {
+                if (cand.id == accountId || !cand.loggedIn) continue;
+                int candPct = 100;
+                for (const auto &it : cand.weekly.items) {
+                    if (it.group == targetGroup) { candPct = it.percent; break; }
+                }
+                if (candPct > 0) {
+                    accountId = cand.id;
+                    accountName = cand.name;
+                    agyConversationId.clear();
+                    emit accountChanged(paneId, cand.id);
+                    break;
+                }
             }
         }
     }
@@ -485,7 +491,17 @@ void ChatPaneWidget::startPrompt(const QString &prompt, const AppSettings &setti
 
     if (!disc.found) {
         turn.status = "error";
-        turn.error = "`agy` CLI wurde nicht gefunden. Bitte in Settings > General pruefen.";
+        turn.error = useClaudeCode
+            ? "`claude` CLI wurde nicht gefunden. Bitte in Settings > Claude Code pruefen."
+            : "`agy` CLI wurde nicht gefunden. Bitte in Settings > General pruefen.";
+        turns.append(turn);
+        renderTurns();
+        return;
+    }
+
+    if (useClaudeCode && settings.anthropicApiKey.trimmed().isEmpty() && qEnvironmentVariable("ANTHROPIC_API_KEY").trimmed().isEmpty()) {
+        turn.status = "error";
+        turn.error = "Kein Anthropic API-Key gesetzt. Bitte unter Settings > Claude Code eintragen.";
         turns.append(turn);
         renderTurns();
         return;
@@ -498,30 +514,46 @@ void ChatPaneWidget::startPrompt(const QString &prompt, const AppSettings &setti
     m_elapsed.start();
     m_timer->start();
 
-    QStringList args = {"--output-format", "stream-json"};
-    if (!model.trimmed().isEmpty() && model.trimmed() != "default") {
-        args << "--model" << model.trimmed();
+    QStringList args;
+    if (useClaudeCode) {
+        const QString claudeModel = model.mid(QString("claude-code:").size());
+        args << "-p" << prompt << "--output-format" << "stream-json" << "--verbose";
+        if (!claudeModel.isEmpty()) args << "--model" << claudeModel;
+        if (!effort.trimmed().isEmpty() && effort != "xhigh" && effort != "max") {
+            args << "--effort" << effort.trimmed();
+        }
+        if (!agyConversationId.isEmpty()) {
+            args << "--resume" << agyConversationId;
+        }
+        if (mode == "bypass") args << "--dangerously-skip-permissions";
+        else if (mode == "accept-edits") args << "--permission-mode" << "acceptEdits";
+        else if (mode == "plan") args << "--permission-mode" << "plan";
+    } else {
+        args = {"--output-format", "stream-json"};
+        if (!model.trimmed().isEmpty() && model.trimmed() != "default") {
+            args << "--model" << model.trimmed();
+        }
+        bool baked = false;
+        for (const QString &suf : {"-low", "-medium", "-high", "-xhigh", "-max"}) {
+            if (model.trimmed().endsWith(suf)) { baked = true; break; }
+        }
+        if (!effort.trimmed().isEmpty() && !baked) {
+            args << "--effort" << effort.trimmed();
+        }
+        if (!agyConversationId.isEmpty()) {
+            args << "--conversation" << agyConversationId;
+        }
+        if (mode == "bypass") args << "--dangerously-skip-permissions";
+        else if (mode == "accept-edits") args << "--mode" << "accept-edits";
+        else if (mode == "plan" || mode == "auto") args << "--mode" << mode;
+        if (!settings.extraArgs.trimmed().isEmpty()) {
+            args << settings.extraArgs.trimmed().split(' ', Qt::SkipEmptyParts);
+        }
+        args << ("-p=" + prompt);
     }
-    bool baked = false;
-    for (const QString &suf : {"-low", "-medium", "-high", "-xhigh", "-max"}) {
-        if (model.trimmed().endsWith(suf)) { baked = true; break; }
-    }
-    if (!effort.trimmed().isEmpty() && !baked) {
-        args << "--effort" << effort.trimmed();
-    }
-    if (!agyConversationId.isEmpty()) {
-        args << "--conversation" << agyConversationId;
-    }
-    if (mode == "bypass") args << "--dangerously-skip-permissions";
-    else if (mode == "accept-edits") args << "--mode" << "accept-edits";
-    else if (mode == "plan" || mode == "auto") args << "--mode" << mode;
-    if (!settings.extraArgs.trimmed().isEmpty()) {
-        args << settings.extraArgs.trimmed().split(' ', Qt::SkipEmptyParts);
-    }
-    args << ("-p=" + prompt);
 
     m_proc = new QProcess(this);
-    m_proc->setProcessEnvironment(m_backend->isolatedEnv(accountId));
+    m_proc->setProcessEnvironment(useClaudeCode ? m_backend->claudeEnv(accountId, settings) : m_backend->isolatedEnv(accountId));
     m_proc->setWorkingDirectory(QDir(cwd).exists() ? cwd : m_backend->realHome());
     m_proc->setStandardInputFile(QProcess::nullDevice());
     connect(m_proc, &QProcess::readyReadStandardOutput, this, &ChatPaneWidget::onStdoutReady);
@@ -563,11 +595,53 @@ void ChatPaneWidget::processJsonLine(const QString &line) {
         return;
     }
     const auto o = doc.object();
-    const QString cid = o.value("conversation_id").toString();
+    const QString cid = o.value("conversation_id").toString(o.value("session_id").toString());
     if (!cid.isEmpty()) agyConversationId = cid;
 
     const QString evName = o.value("event").toString(o.value("type").toString());
-    if (evName == "step_update") {
+    if (evName == "assistant") {
+        const auto msg = o.value("message").toObject();
+        if (msg.contains("usage")) {
+            const auto u = msg.value("usage").toObject();
+            turn.inputTokens = u.value("input_tokens").toInt(turn.inputTokens);
+            turn.outputTokens = u.value("output_tokens").toInt(turn.outputTokens);
+        }
+        for (const auto &bv : msg.value("content").toArray()) {
+            const auto b = bv.toObject();
+            const QString bt = b.value("type").toString();
+            if (bt == "text") {
+                turn.response += b.value("text").toString();
+            } else if (bt == "thinking") {
+                turn.reasoning += b.value("thinking").toString();
+            } else if (bt == "tool_use") {
+                const QString tid = b.value("id").toString();
+                const QString tname = b.value("name").toString("tool");
+                const QString summary = QString::fromUtf8(QJsonDocument(b.value("input").toObject()).toJson(QJsonDocument::Compact));
+                turn.tools.append({tid, tname, tname, summary, "running", ""});
+            }
+        }
+    } else if (evName == "user") {
+        const auto msg = o.value("message").toObject();
+        for (const auto &bv : msg.value("content").toArray()) {
+            const auto b = bv.toObject();
+            if (b.value("type").toString() == "tool_result") {
+                const QString tid = b.value("tool_use_id").toString();
+                const bool isErr = b.value("is_error").toBool(false);
+                QString out = b.value("content").toString();
+                if (out.isEmpty() && b.value("content").isArray()) {
+                    for (const auto &cv : b.value("content").toArray()) {
+                        out += cv.toObject().value("text").toString();
+                    }
+                }
+                for (auto &tool : turn.tools) {
+                    if (tool.id == tid) {
+                        tool.status = isErr ? "error" : "done";
+                        tool.output = out;
+                    }
+                }
+            }
+        }
+    } else if (evName == "step_update") {
         const auto su = o.value("step_update").toObject();
         const QString scid = su.value("conversation_id").toString();
         if (!scid.isEmpty()) agyConversationId = scid;
@@ -599,14 +673,29 @@ void ChatPaneWidget::processJsonLine(const QString &line) {
             }
         }
     } else if (evName == "result") {
-        const auto res = o.value("result").toObject();
-        if (res.contains("error")) turn.error = res.value("error").toString();
-        else if (turn.response.isEmpty()) turn.response = res.value("response").toString();
-        if (res.contains("usage")) {
-            const auto u = res.value("usage").toObject();
-            turn.inputTokens = u.value("input_tokens").toInt(turn.inputTokens);
-            turn.outputTokens = u.value("output_tokens").toInt(turn.outputTokens);
-            turn.thinkingTokens = u.value("thinking_tokens").toInt(turn.thinkingTokens);
+        if (o.value("result").isObject()) {
+            const auto res = o.value("result").toObject();
+            if (res.contains("error")) turn.error = res.value("error").toString();
+            else if (turn.response.isEmpty()) turn.response = res.value("response").toString();
+            if (res.contains("usage")) {
+                const auto u = res.value("usage").toObject();
+                turn.inputTokens = u.value("input_tokens").toInt(turn.inputTokens);
+                turn.outputTokens = u.value("output_tokens").toInt(turn.outputTokens);
+                turn.thinkingTokens = u.value("thinking_tokens").toInt(turn.thinkingTokens);
+            }
+        } else {
+            const QString resStr = o.value("result").toString();
+            if (o.value("is_error").toBool(false)) {
+                turn.error = resStr.isEmpty() ? "Claude Code Fehler" : resStr;
+            } else if (turn.response.isEmpty() && !resStr.isEmpty()) {
+                turn.response = resStr;
+            }
+            if (o.contains("usage")) {
+                const auto u = o.value("usage").toObject();
+                turn.inputTokens = u.value("input_tokens").toInt(turn.inputTokens);
+                turn.outputTokens = u.value("output_tokens").toInt(turn.outputTokens);
+                turn.thinkingTokens = u.value("thinking_tokens").toInt(turn.thinkingTokens);
+            }
         }
     } else if (evName == "error") {
         turn.error = o.value("message").toString(o.value("error").toString("Error"));

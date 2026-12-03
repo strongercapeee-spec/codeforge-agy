@@ -65,6 +65,8 @@ AppSettings CodeForgeBackend::loadSettings() const {
     s.selfTestEnabled = o.value("selfTestEnabled").toBool(true);
     s.browserEnabled = o.value("browserEnabled").toBool(true);
     s.estTokensPerAccountM = qBound(1, o.value("estTokensPerAccountM").toInt(5), 100);
+    s.claudePath = o.value("claudePath").toString();
+    s.anthropicApiKey = o.value("anthropicApiKey").toString();
     s.extraArgs = o.value("extraArgs").toString();
     s.setupCompleted = o.value("setupCompleted").toBool(false);
     for (const auto &v : o.value("pinnedConversations").toArray()) {
@@ -93,6 +95,8 @@ void CodeForgeBackend::saveSettings(const AppSettings &s) const {
     o["selfTestEnabled"] = s.selfTestEnabled;
     o["browserEnabled"] = s.browserEnabled;
     o["estTokensPerAccountM"] = s.estTokensPerAccountM;
+    o["claudePath"] = s.claudePath;
+    o["anthropicApiKey"] = s.anthropicApiKey;
     o["extraArgs"] = s.extraArgs;
     o["setupCompleted"] = s.setupCompleted;
     QJsonArray pins;
@@ -151,6 +155,60 @@ AgyDiscovery CodeForgeBackend::discoverAgy(const QString &customPath) const {
     return d;
 }
 
+AgyDiscovery CodeForgeBackend::discoverClaude(const QString &customPath) const {
+    AgyDiscovery d;
+#ifdef Q_OS_WIN
+    d.platform = "windows";
+#elif defined(Q_OS_MACOS)
+    d.platform = "macos";
+#else
+    d.platform = "linux";
+#endif
+    const QString c = customPath.trimmed();
+    if (!c.isEmpty()) {
+        if (QFileInfo::exists(c) && QFileInfo(c).isFile()) {
+            d.found = true; d.path = c; d.source = "settings";
+            return d;
+        }
+        const QString found = QStandardPaths::findExecutable(c);
+        if (!found.isEmpty()) {
+            d.found = true; d.path = found; d.source = "settings";
+            return d;
+        }
+    }
+    const QString envBin = qEnvironmentVariable("CODEFORGE_CLAUDE_BIN").trimmed();
+    if (!envBin.isEmpty() && QFileInfo::exists(envBin)) {
+        d.found = true; d.path = envBin; d.source = "env";
+        return d;
+    }
+    const QString inPath = QStandardPaths::findExecutable("claude");
+    if (!inPath.isEmpty()) {
+        d.found = true; d.path = inPath; d.source = "PATH";
+        return d;
+    }
+    const QStringList candidates = {
+        m_realHome + "/.local/bin/claude",
+        "/usr/local/bin/claude",
+        "/usr/bin/claude",
+    };
+    for (const auto &cand : candidates) {
+        if (QFileInfo::exists(cand) && QFileInfo(cand).isFile()) {
+            d.found = true; d.path = cand; d.source = "probe";
+            return d;
+        }
+    }
+    return d;
+}
+
+QProcessEnvironment CodeForgeBackend::claudeEnv(const QString &accountId, const AppSettings &s) const {
+    QProcessEnvironment env = isolatedEnv(accountId);
+    const QString key = s.anthropicApiKey.trimmed();
+    if (!key.isEmpty()) {
+        env.insert("ANTHROPIC_API_KEY", key);
+    }
+    return env;
+}
+
 QProcessEnvironment CodeForgeBackend::isolatedEnv(const QString &accountId) const {
     auto env = QProcessEnvironment::systemEnvironment();
     env.insert("NO_COLOR", "1");
@@ -183,6 +241,9 @@ QVector<AgyModelInfo> CodeForgeBackend::fallbackModels() const {
         {"gemini-4-carbon-high", "Gemini 4 Carbon High", "Gemini", ""},
         {"claude-opus-5-5-high", "Claude Opus 5.5 High", "Claude", ""},
         {"claude-sonnet-5-5-high", "Claude Sonnet 5.5 High", "Claude", ""},
+        {"claude-code:sonnet", "Claude Sonnet (Claude Code)", "Claude Code (API Key)", "API"},
+        {"claude-code:opus", "Claude Opus (Claude Code)", "Claude Code (API Key)", "API"},
+        {"claude-code:haiku", "Claude Haiku (Claude Code)", "Claude Code (API Key)", "API"},
     };
 }
 
