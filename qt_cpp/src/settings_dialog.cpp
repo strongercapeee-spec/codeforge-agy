@@ -8,9 +8,13 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMetaObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QPointer>
 #include <QScrollArea>
 #include <QTimer>
+#include <QUrl>
 #include <thread>
 
 static QScrollArea *wrapScroll(QWidget *inner) {
@@ -374,18 +378,51 @@ QWidget *AntigravitySettingsDialog::buildGeneralPage() {
     auto *cwl = new QHBoxLayout(cWrap);
     cwl->setContentsMargins(0, 0, 0, 0);
     cwl->setSpacing(6);
-    auto *cCheckBtn = makeGlassPill("Check");
-    connect(cCheckBtn, &QPushButton::clicked, this, [this]() {
+    auto *cCheckBtn = makeGlassPill("Key testen");
+    auto *nam = new QNetworkAccessManager(this);
+    connect(cCheckBtn, &QPushButton::clicked, this, [this, cCheckBtn, nam]() {
         const auto d = m_backend->discoverClaude(m_form.claudePath);
-        const bool hasKey = !m_form.anthropicApiKey.trimmed().isEmpty() || !qEnvironmentVariable("ANTHROPIC_API_KEY").trimmed().isEmpty();
-        if (d.found && hasKey) {
-            if (m_toast) m_toast->showMessage("Claude Code OK · " + d.path);
-        } else {
-            QStringList errs;
-            if (!d.found) errs << "claude CLI fehlt";
-            if (!hasKey) errs << "API Key fehlt";
-            if (m_toast) m_toast->showMessage("Claude Code: " + errs.join(", "), true);
+        QString key = m_form.anthropicApiKey.trimmed();
+        if (key.isEmpty()) key = qEnvironmentVariable("ANTHROPIC_API_KEY").trimmed();
+        if (key.isEmpty()) {
+            if (m_toast) m_toast->showMessage("Bitte zuerst einen Anthropic API Key eingeben.", true);
+            return;
         }
+        cCheckBtn->setEnabled(false);
+        cCheckBtn->setText("Teste...");
+
+        QNetworkRequest req(QUrl("https://api.anthropic.com/v1/models"));
+        req.setRawHeader("x-api-key", key.toUtf8());
+        req.setRawHeader("anthropic-version", "2023-06-01");
+        QNetworkReply *reply = nam->get(req);
+
+        QPointer<AntigravitySettingsDialog> self(this);
+        QPointer<QPushButton> safeBtn(cCheckBtn);
+        connect(reply, &QNetworkReply::finished, this, [self, safeBtn, reply, cliOk = d.found]() {
+            const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const auto err = reply->error();
+            const QString errStr = reply->errorString();
+            reply->deleteLater();
+            if (!self) return;
+            if (safeBtn) {
+                safeBtn->setEnabled(true);
+                safeBtn->setText("Key testen");
+            }
+            if (code == 200) {
+                if (self->m_toast) {
+                    self->m_toast->showMessage(cliOk
+                        ? "API Key gültig ✓ · Claude CLI bereit"
+                        : "API Key gültig ✓ (claude CLI nicht gefunden)", !cliOk);
+                }
+            } else if (code == 401 || code == 403) {
+                if (self->m_toast) self->m_toast->showMessage(QString("API Key ungültig (HTTP %1)").arg(code), true);
+            } else {
+                const QString msg = (code > 0)
+                    ? QString("API-Test HTTP %1: %2").arg(code).arg(errStr)
+                    : QString("API-Test fehlgeschlagen: %1").arg(err == QNetworkReply::NoError ? "Unbekannt" : errStr);
+                if (self->m_toast) self->m_toast->showMessage(msg, true);
+            }
+        });
     });
     auto *cBrowseBtn = makeGlassPill("Browse...");
     connect(cBrowseBtn, &QPushButton::clicked, this, [this]() {
