@@ -6,6 +6,7 @@
 #include "sidebar.hpp"
 #include <QMainWindow>
 #include <QSplitter>
+#include <QStackedWidget>
 
 class AntigravityMainWindow : public QMainWindow {
     Q_OBJECT
@@ -43,7 +44,9 @@ private:
     AppSettings m_settings;
     QVector<AccountInfo> m_accounts;
     AntigravitySidebar *m_sidebar;
+    QStackedWidget *m_centerStack = nullptr;
     QSplitter *m_splitter;
+    class AntigravitySettingsDialog *m_settingsView = nullptr;
     QVector<QWidget *> m_panes;
     int m_activeIdx = 0;
     class GlassButton *m_poolPillBtn = nullptr;

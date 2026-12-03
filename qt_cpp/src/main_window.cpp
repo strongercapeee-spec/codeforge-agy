@@ -225,9 +225,11 @@ AntigravityMainWindow::AntigravityMainWindow(CodeForgeBackend *backend, QWidget 
     connect(m_sidebar, &AntigravitySidebar::togglePinRequested, this, &AntigravityMainWindow::togglePin);
     bl->addWidget(m_sidebar);
 
+    m_centerStack = new QStackedWidget;
     m_splitter = new QSplitter(Qt::Horizontal);
     m_splitter->setStyleSheet("QSplitter { background: #0b0b0d; } QSplitter::handle { background: rgba(255,255,255,0.06); width: 2px; }");
-    bl->addWidget(m_splitter, 1);
+    m_centerStack->addWidget(m_splitter);
+    bl->addWidget(m_centerStack, 1);
     root->addWidget(body, 1);
 
     new QShortcut(QKeySequence("Ctrl+N"), this, [this]() { newChatPane(); });
@@ -327,6 +329,7 @@ void AntigravityMainWindow::reloadState() {
 }
 
 void AntigravityMainWindow::newChatPane(const QString &accountId, bool replaceEmpty) {
+    if (m_centerStack) m_centerStack->setCurrentWidget(m_splitter);
     if (m_accounts.isEmpty()) m_accounts = m_backend->listAccounts();
     AccountInfo acc = primaryAccount();
     for (const auto &a : m_accounts) { if (a.id == accountId) { acc = a; break; } }
@@ -612,6 +615,7 @@ void AntigravityMainWindow::closeAuxiliaryPane(QWidget *w) {
 }
 
 void AntigravityMainWindow::openConversation(const QString &accountId, const QString &convId) {
+    if (m_centerStack) m_centerStack->setCurrentWidget(m_splitter);
     for (int i = 0; i < m_panes.size(); ++i) {
         if (auto *cp = qobject_cast<ChatPaneWidget *>(m_panes[i]); cp && cp->conversationId == convId && cp->accountId == accountId) {
             m_activeIdx = i;
@@ -657,29 +661,38 @@ void AntigravityMainWindow::toggleSidebar() {
 }
 
 void AntigravityMainWindow::openSettings(const QString &section) {
-    AntigravitySettingsDialog dlg(m_settings, m_backend->discoverAgy(m_settings.agyPath), m_accounts, m_backend->fallbackModels(), m_backend, this);
-    dlg.selectSection(section);
-    connect(&dlg, &AntigravitySettingsDialog::refreshWeeklyRequested, this, &AntigravityMainWindow::refreshWeeklyAll);
-    connect(&dlg, &AntigravitySettingsDialog::addAccountRequested, this, [this, &dlg]() {
+    if (m_settingsView) {
+        m_centerStack->removeWidget(m_settingsView);
+        m_settingsView->deleteLater();
+        m_settingsView = nullptr;
+    }
+    m_settingsView = new AntigravitySettingsDialog(m_settings, m_backend->discoverAgy(m_settings.agyPath), m_accounts, m_backend->fallbackModels(), m_backend, this);
+    m_settingsView->selectSection(section);
+    connect(m_settingsView, &AntigravitySettingsDialog::refreshWeeklyRequested, this, &AntigravityMainWindow::refreshWeeklyAll);
+    connect(m_settingsView, &AntigravitySettingsDialog::addAccountRequested, this, [this]() {
         addAccount();
-        dlg.setAccounts(m_accounts);
+        if (m_settingsView) m_settingsView->setAccounts(m_accounts);
     });
-    connect(&dlg, &AntigravitySettingsDialog::loginAccountRequested, this, [this, &dlg](const QString &aid) {
+    connect(m_settingsView, &AntigravitySettingsDialog::loginAccountRequested, this, [this](const QString &aid) {
         const auto disc = m_backend->discoverAgy(m_settings.agyPath);
         if (disc.found) {
-            AccountLoginDialog lDlg(m_backend, aid, disc.path, &dlg);
+            AccountLoginDialog lDlg(m_backend, aid, disc.path, this);
             lDlg.exec();
             reloadState();
-            dlg.setAccounts(m_accounts);
+            if (m_settingsView) m_settingsView->setAccounts(m_accounts);
         }
     });
-    connect(&dlg, &AntigravitySettingsDialog::accountsChanged, this, &AntigravityMainWindow::reloadState);
-    connect(&dlg, &AntigravitySettingsDialog::settingsSaved, this, [this](const AppSettings &next) {
+    connect(m_settingsView, &AntigravitySettingsDialog::accountsChanged, this, &AntigravityMainWindow::reloadState);
+    connect(m_settingsView, &AntigravitySettingsDialog::settingsSaved, this, [this](const AppSettings &next) {
         m_backend->saveSettings(next);
         reloadState();
         if (m_toast) m_toast->showMessage("Settings saved");
     });
-    dlg.exec();
+    connect(m_settingsView, &AntigravitySettingsDialog::closeRequested, this, [this]() {
+        if (m_centerStack) m_centerStack->setCurrentWidget(m_splitter);
+    });
+    m_centerStack->addWidget(m_settingsView);
+    m_centerStack->setCurrentWidget(m_settingsView);
 }
 
 void AntigravityMainWindow::refreshWeeklyAll() {

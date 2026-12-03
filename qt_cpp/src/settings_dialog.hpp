@@ -3,12 +3,13 @@
 #include "backend.hpp"
 #include "models.hpp"
 #include "motion.hpp"
-#include <QDialog>
+#include <QLabel>
 #include <QPushButton>
 #include <QStackedWidget>
 #include <QVBoxLayout>
+#include <QWidget>
 
-class AntigravitySettingsDialog : public QDialog {
+class AntigravitySettingsDialog : public QWidget {
     Q_OBJECT
 public:
     AntigravitySettingsDialog(const AppSettings &settings,
@@ -23,13 +24,11 @@ public:
 
 signals:
     void settingsSaved(const AppSettings &next);
+    void closeRequested();
     void refreshWeeklyRequested();
     void addAccountRequested();
     void loginAccountRequested(const QString &accountId);
     void accountsChanged();
-
-protected:
-    void showEvent(QShowEvent *e) override;
 
 private:
     QWidget *buildGeneralPage();

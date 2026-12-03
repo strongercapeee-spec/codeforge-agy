@@ -67,6 +67,7 @@ AppSettings CodeForgeBackend::loadSettings() const {
     s.estTokensPerAccountM = qBound(1, o.value("estTokensPerAccountM").toInt(5), 100);
     s.claudePath = o.value("claudePath").toString();
     s.anthropicApiKey = o.value("anthropicApiKey").toString();
+    s.anthropicBaseUrl = o.value("anthropicBaseUrl").toString();
     s.extraArgs = o.value("extraArgs").toString();
     s.setupCompleted = o.value("setupCompleted").toBool(false);
     for (const auto &v : o.value("pinnedConversations").toArray()) {
@@ -97,6 +98,7 @@ void CodeForgeBackend::saveSettings(const AppSettings &s) const {
     o["estTokensPerAccountM"] = s.estTokensPerAccountM;
     o["claudePath"] = s.claudePath;
     o["anthropicApiKey"] = s.anthropicApiKey;
+    o["anthropicBaseUrl"] = s.anthropicBaseUrl;
     o["extraArgs"] = s.extraArgs;
     o["setupCompleted"] = s.setupCompleted;
     QJsonArray pins;
@@ -203,8 +205,18 @@ AgyDiscovery CodeForgeBackend::discoverClaude(const QString &customPath) const {
 QProcessEnvironment CodeForgeBackend::claudeEnv(const QString &accountId, const AppSettings &s) const {
     QProcessEnvironment env = isolatedEnv(accountId);
     const QString key = s.anthropicApiKey.trimmed();
+    QString baseUrl = s.anthropicBaseUrl.trimmed();
     if (!key.isEmpty()) {
-        env.insert("ANTHROPIC_API_KEY", key);
+        if (key.startsWith("sk-ant-fai-")) {
+            env.remove("ANTHROPIC_API_KEY");
+            env.insert("ANTHROPIC_AUTH_TOKEN", key);
+            if (baseUrl.isEmpty()) baseUrl = "https://api.fableaiapi.com";
+        } else {
+            env.insert("ANTHROPIC_API_KEY", key);
+        }
+    }
+    if (!baseUrl.isEmpty()) {
+        env.insert("ANTHROPIC_BASE_URL", baseUrl);
     }
     return env;
 }

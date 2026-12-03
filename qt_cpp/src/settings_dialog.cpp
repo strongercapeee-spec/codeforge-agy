@@ -81,16 +81,13 @@ AntigravitySettingsDialog::AntigravitySettingsDialog(const AppSettings &settings
                                                      const QVector<AgyModelInfo> &models,
                                                      CodeForgeBackend *backend,
                                                      QWidget *parent)
-    : QDialog(parent),
+    : QWidget(parent),
       m_form(settings),
       m_agy(agy),
       m_accounts(accounts),
       m_models(models),
       m_backend(backend) {
-    setWindowTitle("Settings");
-    resize(940, 700);
-    setMinimumSize(800, 580);
-    setStyleSheet("QDialog { background-color: #101014; }");
+    setStyleSheet("background-color: #101014;");
 
     auto *root = new QHBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
@@ -175,8 +172,8 @@ AntigravitySettingsDialog::AntigravitySettingsDialog(const AppSettings &settings
     fl->setContentsMargins(36, 12, 36, 12);
     fl->setSpacing(10);
     fl->addStretch();
-    auto *cancelBtn = makeGlassPill("Close");
-    connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
+    auto *cancelBtn = makeGlassPill("Zurück zum Chat");
+    connect(cancelBtn, &QPushButton::clicked, this, &AntigravitySettingsDialog::closeRequested);
     fl->addWidget(cancelBtn);
 
     auto *saveBtn = new QPushButton("Save Changes");
@@ -187,7 +184,7 @@ AntigravitySettingsDialog::AntigravitySettingsDialog(const AppSettings &settings
     );
     connect(saveBtn, &QPushButton::clicked, this, [this]() {
         emit settingsSaved(m_form);
-        accept();
+        emit closeRequested();
     });
     fl->addWidget(saveBtn);
     rl->addWidget(footer);
@@ -195,17 +192,6 @@ AntigravitySettingsDialog::AntigravitySettingsDialog(const AppSettings &settings
     root->addWidget(right, 1);
     m_toast = new GlassToast(this);
     selectSection("general");
-}
-
-void AntigravitySettingsDialog::showEvent(QShowEvent *e) {
-    QDialog::showEvent(e);
-    setWindowOpacity(0.0);
-    auto *anim = new QPropertyAnimation(this, "windowOpacity", this);
-    anim->setDuration(150);
-    anim->setStartValue(0.0);
-    anim->setEndValue(1.0);
-    anim->setEasingCurve(QEasingCurve::OutCubic);
-    anim->start(QAbstractAnimation::DeleteWhenStopped);
 }
 
 void AntigravitySettingsDialog::setAccounts(const QVector<AccountInfo> &accounts) {
@@ -351,6 +337,7 @@ QWidget *AntigravitySettingsDialog::buildGeneralPage() {
     vl->addWidget(profCard);
 
     auto [ccCard, ccVl] = makeCardGroup();
+
     auto *apiWrap = new QWidget;
     apiWrap->setStyleSheet("background: transparent; border: none;");
     auto *awl = new QHBoxLayout(apiWrap);
@@ -370,7 +357,14 @@ QWidget *AntigravitySettingsDialog::buildGeneralPage() {
     });
     awl->addWidget(apiEdit);
     awl->addWidget(eyeBtn);
-    ccVl->addWidget(makeRow("Anthropic API Key", "Für Claude Code Modelle (Sonnet / Opus / Haiku) über deinen API Key.", apiWrap));
+    ccVl->addWidget(makeRow("Anthropic API Key", "Für Claude Code Modelle (z. B. sk-ant-api... oder sk-ant-fai-...).", apiWrap));
+
+    auto *baseEdit = new QLineEdit(m_form.anthropicBaseUrl);
+    baseEdit->setPlaceholderText("https://api.anthropic.com (leer = Standard)");
+    baseEdit->setFixedWidth(260);
+    baseEdit->setStyleSheet("QLineEdit { background: rgba(0,0,0,0.35); color: #f4f4f5; border: 1px solid rgba(255,255,255,0.10); border-radius: 11px; padding: 6px 12px; font-size: 12px; } QLineEdit:focus { border-color: #3b82f6; }");
+    connect(baseEdit, &QLineEdit::textChanged, this, [this](const QString &txt) { m_form.anthropicBaseUrl = txt.trimmed(); });
+    ccVl->addWidget(makeRow("Anthropic Base URL (optional)", "Bei sk-ant-fai- automatisch https://api.fableaiapi.com (sonst api.anthropic.com).", baseEdit));
 
     const auto cDisc = m_backend->discoverClaude(m_form.claudePath);
     auto *cWrap = new QWidget;
@@ -383,6 +377,7 @@ QWidget *AntigravitySettingsDialog::buildGeneralPage() {
     connect(cCheckBtn, &QPushButton::clicked, this, [this, cCheckBtn, nam]() {
         const auto d = m_backend->discoverClaude(m_form.claudePath);
         QString key = m_form.anthropicApiKey.trimmed();
+        if (key.isEmpty()) key = qEnvironmentVariable("ANTHROPIC_AUTH_TOKEN").trimmed();
         if (key.isEmpty()) key = qEnvironmentVariable("ANTHROPIC_API_KEY").trimmed();
         if (key.isEmpty()) {
             if (m_toast) m_toast->showMessage("Bitte zuerst einen Anthropic API Key eingeben.", true);
@@ -391,8 +386,16 @@ QWidget *AntigravitySettingsDialog::buildGeneralPage() {
         cCheckBtn->setEnabled(false);
         cCheckBtn->setText("Teste...");
 
-        QNetworkRequest req(QUrl("https://api.anthropic.com/v1/models"));
+        QString base = m_form.anthropicBaseUrl.trimmed();
+        if (base.isEmpty()) base = qEnvironmentVariable("ANTHROPIC_BASE_URL").trimmed();
+        if (base.isEmpty()) {
+            base = key.startsWith("sk-ant-fai-") ? "https://api.fableaiapi.com" : "https://api.anthropic.com";
+        }
+        while (base.endsWith('/')) base.chop(1);
+
+        QNetworkRequest req(QUrl(base + "/v1/models"));
         req.setRawHeader("x-api-key", key.toUtf8());
+        req.setRawHeader("Authorization", ("Bearer " + key).toUtf8());
         req.setRawHeader("anthropic-version", "2023-06-01");
         QNetworkReply *reply = nam->get(req);
 

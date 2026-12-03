@@ -99,6 +99,7 @@ struct AppSettings {
     int estTokensPerAccountM = 5;
     QString claudePath;
     QString anthropicApiKey;
+    QString anthropicBaseUrl;
     QString extraArgs;
     bool setupCompleted = false;
     QStringList pinnedConversations;

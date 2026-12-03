@@ -499,7 +499,9 @@ void ChatPaneWidget::startPrompt(const QString &prompt, const AppSettings &setti
         return;
     }
 
-    if (useClaudeCode && settings.anthropicApiKey.trimmed().isEmpty() && qEnvironmentVariable("ANTHROPIC_API_KEY").trimmed().isEmpty()) {
+    if (useClaudeCode && settings.anthropicApiKey.trimmed().isEmpty()
+        && qEnvironmentVariable("ANTHROPIC_API_KEY").trimmed().isEmpty()
+        && qEnvironmentVariable("ANTHROPIC_AUTH_TOKEN").trimmed().isEmpty()) {
         turn.status = "error";
         turn.error = "Kein Anthropic API-Key gesetzt. Bitte unter Settings > Claude Code eintragen.";
         turns.append(turn);
