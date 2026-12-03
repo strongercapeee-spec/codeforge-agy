@@ -603,6 +603,7 @@ void ChatPaneWidget::processJsonLine(const QString &line) {
     const QString evName = o.value("event").toString(o.value("type").toString());
     if (evName == "assistant") {
         const auto msg = o.value("message").toObject();
+        const bool isApiErr = o.value("is_api_error_message").toBool(false);
         if (msg.contains("usage")) {
             const auto u = msg.value("usage").toObject();
             turn.inputTokens = u.value("input_tokens").toInt(turn.inputTokens);
@@ -612,7 +613,12 @@ void ChatPaneWidget::processJsonLine(const QString &line) {
             const auto b = bv.toObject();
             const QString bt = b.value("type").toString();
             if (bt == "text") {
-                turn.response += b.value("text").toString();
+                if (isApiErr) {
+                    if (!turn.error.isEmpty()) turn.error += "\n";
+                    turn.error += b.value("text").toString();
+                } else {
+                    turn.response += b.value("text").toString();
+                }
             } else if (bt == "thinking") {
                 turn.reasoning += b.value("thinking").toString();
             } else if (bt == "tool_use") {
@@ -688,7 +694,24 @@ void ChatPaneWidget::processJsonLine(const QString &line) {
         } else {
             const QString resStr = o.value("result").toString();
             if (o.value("is_error").toBool(false)) {
-                turn.error = resStr.isEmpty() ? "Claude Code Fehler" : resStr;
+                QString errMsg = resStr;
+                if (errMsg.isEmpty() && o.value("errors").isArray()) {
+                    QStringList errs;
+                    for (const auto &ev : o.value("errors").toArray()) {
+                        if (ev.isString()) errs << ev.toString();
+                        else if (ev.isObject()) errs << ev.toObject().value("message").toString();
+                    }
+                    errMsg = errs.join("\n").trimmed();
+                }
+                if (errMsg.isEmpty()) errMsg = o.value("error").toString();
+                if (errMsg.isEmpty()) {
+                    const int st = o.value("api_error_status").toInt(0);
+                    const QString sub = o.value("subtype").toString();
+                    errMsg = st > 0
+                        ? QString("Claude Code API Fehler (HTTP %1)").arg(st)
+                        : (sub.isEmpty() ? "Claude Code Fehler" : ("Claude Code: " + sub));
+                }
+                if (turn.error.isEmpty()) turn.error = errMsg;
             } else if (turn.response.isEmpty() && !resStr.isEmpty()) {
                 turn.response = resStr;
             }

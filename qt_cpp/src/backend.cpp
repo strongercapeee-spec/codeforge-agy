@@ -203,7 +203,10 @@ AgyDiscovery CodeForgeBackend::discoverClaude(const QString &customPath) const {
 }
 
 QProcessEnvironment CodeForgeBackend::claudeEnv(const QString &accountId, const AppSettings &s) const {
-    QProcessEnvironment env = isolatedEnv(accountId);
+    Q_UNUSED(accountId);
+    auto env = QProcessEnvironment::systemEnvironment();
+    env.insert("NO_COLOR", "1");
+    env.insert("FORCE_COLOR", "0");
     const QString key = s.anthropicApiKey.trimmed();
     QString baseUrl = s.anthropicBaseUrl.trimmed();
     if (!key.isEmpty()) {
